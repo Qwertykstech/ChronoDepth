@@ -1,0 +1,53 @@
+"HEADER_SUBTITLE" = "Lock Screen Clock Stretch & Depth Effect • iOS 15–17";
+
+"SECTION_GENERAL" = "General";
+"FOOTER_GENERAL" = "Most settings apply live on the Lock Screen without respring. Tap any slider value badge to type an exact number.";
+"ENABLE_TWEAK" = "Enable ChronoDepth";
+
+"SECTION_STRETCH" = "Clock Length & Scale";
+"FOOTER_STRETCH" = "Increase Height (Length) to elongate the Lock Screen clock downward like iOS 26.";
+"HEIGHT_SCALE" = "Height (Length)";
+"WIDTH_SCALE" = "Width";
+"UNIFORM_SCALE" = "Uniform Scale";
+"STRETCH_ANCHOR" = "Stretch Anchor";
+"ANCHOR_TOP" = "Top (Stretch Downward, iOS 26 Style)";
+"ANCHOR_CENTER" = "Center";
+"ANCHOR_BOTTOM" = "Bottom (Stretch Upward)";
+
+"SECTION_POSITION" = "Position & Widgets";
+"OFFSET_X" = "Horizontal Offset (X)";
+"OFFSET_Y" = "Vertical Offset (Y)";
+"ROTATION" = "Rotation";
+"AUTO_PUSH_WIDGETS" = "Auto-Push Widgets Below Clock";
+"WIDGET_OFFSET_Y" = "Extra Widget Y Offset";
+
+"SECTION_DEPTH" = "Depth Effect (iOS 16–17)";
+"FOOTER_DEPTH" = "Force Depth Effect on even with Lock Screen widgets or tall stretched clocks, tune foreground cutout opacity, and override Z-layer priority. Changing Depth Mode may require a Respring.";
+"DEPTH_MODE" = "Depth Effect Mode";
+"DEPTH_MODE_SYSTEM" = "System Default";
+"DEPTH_MODE_FORCE_ON" = "Force Enable";
+"DEPTH_MODE_FORCE_OFF" = "Force Disable";
+"BYPASS_DEPTH_LIMITS" = "Bypass Widget & Occlusion Limits";
+"DEPTH_OPACITY" = "Depth Layer Opacity / Strength";
+"LAYER_PRIORITY" = "Layer Priority";
+"PRIORITY_AUTO" = "Auto (System)";
+"PRIORITY_SUBJECT_TOP" = "Subject Always Above Clock";
+"PRIORITY_CLOCK_TOP" = "Clock Always Above Subject";
+
+"SECTION_APPEARANCE" = "Appearance & 3D Shadow";
+"CLOCK_OPACITY" = "Clock Opacity";
+"DEPTH_SHADOW_ENABLED" = "3D Depth Shadow";
+"SHADOW_OPACITY" = "Shadow Opacity";
+"SHADOW_RADIUS" = "Shadow Radius";
+
+"SECTION_ACTIONS" = "Actions";
+"APPLY_RESPRING" = "Apply Changes (Respring)";
+"RESET_DEFAULTS" = "Reset to Defaults";
+
+"RESPRING_BUTTON" = "Respring";
+"RESPRING_ALERT_TITLE" = "Respring Device?";
+"RESPRING_ALERT_MSG" = "SpringBoard and PosterBoard will restart to apply all Depth Effect settings.";
+"RESET_ALERT_TITLE" = "Reset Settings?";
+"RESET_ALERT_MSG" = "All clock stretch and Depth Effect settings will return to their defaults.";
+"RESET_BUTTON" = "Reset";
+"CANCEL" = "Cancel";

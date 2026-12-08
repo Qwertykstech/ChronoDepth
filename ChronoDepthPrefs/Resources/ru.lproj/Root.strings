@@ -1,0 +1,53 @@
+"HEADER_SUBTITLE" = "Длина часов и эффект глубины • iOS 15–17";
+
+"SECTION_GENERAL" = "Основные";
+"FOOTER_GENERAL" = "Большинство настроек применяются мгновенно на экране блокировки. Нажмите на число справа от ползунка, чтобы ввести точное значение.";
+"ENABLE_TWEAK" = "Включить ChronoDepth";
+
+"SECTION_STRETCH" = "Длина и масштаб часов";
+"FOOTER_STRETCH" = "Увеличьте «Высоту (Длину)», чтобы вытянуть часы вниз как в iOS 26.";
+"HEIGHT_SCALE" = "Высота (Длина)";
+"WIDTH_SCALE" = "Ширина";
+"UNIFORM_SCALE" = "Общий масштаб";
+"STRETCH_ANCHOR" = "Точка растягивания";
+"ANCHOR_TOP" = "Сверху (растягивать вниз, как iOS 26)";
+"ANCHOR_CENTER" = "По центру";
+"ANCHOR_BOTTOM" = "Снизу (растягивать вверх)";
+
+"SECTION_POSITION" = "Позиция и виджеты";
+"OFFSET_X" = "Смещение по X";
+"OFFSET_Y" = "Смещение по Y";
+"ROTATION" = "Поворот";
+"AUTO_PUSH_WIDGETS" = "Автосдвиг виджетов под часы";
+"WIDGET_OFFSET_Y" = "Доп. сдвиг виджетов по Y";
+
+"SECTION_DEPTH" = "Эффект глубины (iOS 16–17)";
+"FOOTER_DEPTH" = "Позволяет принудительно включить эффект глубины даже с виджетами или сильно вытянутыми часами, регулировать прозрачность переднего слоя и порядок слоёв. Для смены режима глубины может потребоваться Respring.";
+"DEPTH_MODE" = "Режим эффекта глубины";
+"DEPTH_MODE_SYSTEM" = "Системный";
+"DEPTH_MODE_FORCE_ON" = "Принудительно включить";
+"DEPTH_MODE_FORCE_OFF" = "Принудительно выключить";
+"BYPASS_DEPTH_LIMITS" = "Снять лимиты (виджеты / перекрытие)";
+"DEPTH_OPACITY" = "Сила / прозрачность слоя глубины";
+"LAYER_PRIORITY" = "Приоритет слоёв";
+"PRIORITY_AUTO" = "Авто (системный)";
+"PRIORITY_SUBJECT_TOP" = "Объект всегда поверх часов";
+"PRIORITY_CLOCK_TOP" = "Часы всегда поверх объекта";
+
+"SECTION_APPEARANCE" = "Внешний вид и 3D-тень";
+"CLOCK_OPACITY" = "Прозрачность часов";
+"DEPTH_SHADOW_ENABLED" = "Тень для объёма (3D)";
+"SHADOW_OPACITY" = "Интенсивность тени";
+"SHADOW_RADIUS" = "Размытие тени";
+
+"SECTION_ACTIONS" = "Действия";
+"APPLY_RESPRING" = "Применить (Respring)";
+"RESET_DEFAULTS" = "Сбросить настройки";
+
+"RESPRING_BUTTON" = "Respring";
+"RESPRING_ALERT_TITLE" = "Выполнить Respring?";
+"RESPRING_ALERT_MSG" = "SpringBoard и PosterBoard будут перезапущены для применения всех настроек эффекта глубины.";
+"RESET_ALERT_TITLE" = "Сбросить настройки?";
+"RESET_ALERT_MSG" = "Все настройки длины часов и эффекта глубины вернутся к значениям по умолчанию.";
+"RESET_BUTTON" = "Сбросить";
+"CANCEL" = "Отмена";
