@@ -4,7 +4,7 @@
 
 @interface CDCustomClockView : UIView
 
-@property (nonatomic, strong, nullable) CDWallpaperAnalysisResult *analysisResult;
+@property (nonatomic, strong) CDWallpaperAnalysisResult *analysisResult;
 
 - (void)reloadConfiguration;
 - (void)updateTimeNow;

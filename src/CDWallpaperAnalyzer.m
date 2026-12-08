@@ -15,11 +15,11 @@ typedef CFArrayRef (*CDCPBitmapCreateImagesFromDataFunc)(CFDataRef cpbitmap, voi
 typedef CVPixelBufferRef (*CDGenerateScaledMaskIMP)(id, SEL, NSIndexSet *, VNImageRequestHandler *, NSError **);
 
 @interface CDWallpaperAnalyzer ()
-@property (nonatomic, strong, readwrite, nullable) CDWallpaperAnalysisResult *latestResult;
+@property (nonatomic, strong, readwrite) CDWallpaperAnalysisResult *latestResult;
 @property (nonatomic, strong) dispatch_queue_t analysisQueue;
 @property (nonatomic, strong) CIContext *ciContext;
 @property (nonatomic, assign) BOOL isAnalyzing;
-@property (nonatomic, copy, nullable) NSString *lastSourceSignature;
+@property (nonatomic, copy) NSString *lastSourceSignature;
 @property (nonatomic, assign) CGFloat lastSensitivity;
 @property (nonatomic, assign) CGFloat lastFeather;
 @end

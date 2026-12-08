@@ -13,7 +13,7 @@
 @property (nonatomic, copy) NSString *currentHourString;
 @property (nonatomic, copy) NSString *currentMinuteString;
 @property (nonatomic, copy) NSString *currentDateString;
-@property (nonatomic, strong, nullable) NSTimer *minuteTimer;
+@property (nonatomic, strong) NSTimer *minuteTimer;
 @end
 
 @implementation CDCustomClockView
@@ -114,7 +114,7 @@
     NSTimeInterval delay = MAX(1.0, 60.25 - secsIntoMinute);
 
     __weak typeof(self) weakSelf = self;
-    self.minuteTimer = [NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer * _Nonnull timer) {
+    self.minuteTimer = [NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer *timer) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf) return;
         [strongSelf updateTimeNow];
