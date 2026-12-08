@@ -3,225 +3,287 @@
 #import <objc/runtime.h>
 #import "CDPrefs.h"
 #import "CDPrivateHeaders.h"
+#import "CDWallpaperAnalyzer.h"
+#import "CDCustomClockView.h"
 
 // ============================================================================
-// Weak view registries for instant live reload without respring
+// Stage Container View (hosts Custom Clock + Universal Vision Depth Cutout)
 // ============================================================================
 
-static NSHashTable *gClockViews = nil;
-static NSHashTable *gDisplayViews = nil;
-static NSHashTable *gDepthViews = nil;
-static NSHashTable *gLockViewControllers = nil;
+@interface CDLockScreenStageView : UIView
+@property (nonatomic, strong) CDCustomClockView *clockView;
+@property (nonatomic, strong) UIImageView *depthOverlayView;
+- (void)applyPreferencesAndResult:(CDWallpaperAnalysisResult *)result;
+@end
+
+@implementation CDLockScreenStageView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.userInteractionEnabled = NO;
+        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+
+        _clockView = [[CDCustomClockView alloc] initWithFrame:self.bounds];
+        _clockView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [self addSubview:_clockView];
+
+        _depthOverlayView = [[UIImageView alloc] initWithFrame:self.bounds];
+        _depthOverlayView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _depthOverlayView.contentMode = UIViewContentModeScaleAspectFill;
+        _depthOverlayView.clipsToBounds = YES;
+        _depthOverlayView.userInteractionEnabled = NO;
+        _depthOverlayView.backgroundColor = [UIColor clearColor];
+        [self addSubview:_depthOverlayView];
+    }
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.clockView.frame = self.bounds;
+    self.depthOverlayView.frame = self.bounds;
+}
+
+- (void)applyPreferencesAndResult:(CDWallpaperAnalysisResult *)result {
+    CDPrefs *prefs = [CDPrefs sharedPrefs];
+    if (!prefs.enabled) {
+        self.hidden = YES;
+        return;
+    }
+
+    self.hidden = NO;
+    self.clockView.analysisResult = result;
+    [self.clockView reloadConfiguration];
+
+    BOOL showDepth = prefs.universalDepthEnabled && result.hasValidSubject && (result.foregroundCutoutImage != nil);
+    self.depthOverlayView.hidden = !showDepth;
+    self.depthOverlayView.image = showDepth ? result.foregroundCutoutImage : nil;
+    self.depthOverlayView.alpha = showDepth ? prefs.depthOpacity : 0.0;
+
+    // Layer order: Subject above clock (default) vs Clock above subject
+    if (prefs.layerPriority == CDLayerPriorityClockAboveSubject) {
+        [self bringSubviewToFront:self.clockView];
+    } else {
+        [self bringSubviewToFront:self.depthOverlayView];
+    }
+}
+
+@end
+
+// ============================================================================
+// Weak Registries & Helpers
+// ============================================================================
+
+static NSHashTable *gCoverSheetViews = nil;
+static NSHashTable *gStockTimeViews = nil;
+static NSHashTable *gStockDisplayViews = nil;
 static NSHashTable *gIOS15DateViews = nil;
+static NSHashTable *gNativeDepthViews = nil;
 
-static const void *kCDApplyingTransformKey = &kCDApplyingTransformKey;
-static const void *kCDApplyingAlphaKey = &kCDApplyingAlphaKey;
-static const void *kCDApplyingHiddenKey = &kCDApplyingHiddenKey;
-static const void *kCDSystemAlphaKey = &kCDSystemAlphaKey;
-static const void *kCDSystemTransformKey = &kCDSystemTransformKey;
-
-static void CDApplyDepthLayerAppearance(UIView *view);
+static const void *kCDStageViewKey = &kCDStageViewKey;
+static const void *kCDApplyingStockHideKey = &kCDApplyingStockHideKey;
 
 static void CDInitRegistries(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        gClockViews = [NSHashTable weakObjectsHashTable];
-        gDisplayViews = [NSHashTable weakObjectsHashTable];
-        gDepthViews = [NSHashTable weakObjectsHashTable];
-        gLockViewControllers = [NSHashTable weakObjectsHashTable];
+        gCoverSheetViews = [NSHashTable weakObjectsHashTable];
+        gStockTimeViews = [NSHashTable weakObjectsHashTable];
+        gStockDisplayViews = [NSHashTable weakObjectsHashTable];
         gIOS15DateViews = [NSHashTable weakObjectsHashTable];
+        gNativeDepthViews = [NSHashTable weakObjectsHashTable];
     });
 }
 
 static BOOL CDIsFlagSet(id obj, const void *key) {
-    NSNumber *n = objc_getAssociatedObject(obj, key);
-    return [n boolValue];
+    return [objc_getAssociatedObject(obj, key) boolValue];
 }
 
-static void CDSetFlag(id obj, const void *key, BOOL value) {
-    objc_setAssociatedObject(obj, key, value ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+static void CDSetFlag(id obj, const void *key, BOOL val) {
+    objc_setAssociatedObject(obj, key, val ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static CGFloat CDGetStoredSystemAlpha(UIView *view) {
-    NSNumber *n = objc_getAssociatedObject(view, kCDSystemAlphaKey);
-    return n ? (CGFloat)[n doubleValue] : 1.0;
-}
-
-static void CDStoreSystemAlpha(UIView *view, CGFloat alpha) {
-    objc_setAssociatedObject(view, kCDSystemAlphaKey, @(alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
-static CGAffineTransform CDGetStoredSystemTransform(UIView *view) {
-    NSValue *v = objc_getAssociatedObject(view, kCDSystemTransformKey);
-    return v ? [v CGAffineTransformValue] : CGAffineTransformIdentity;
-}
-
-static void CDStoreSystemTransform(UIView *view, CGAffineTransform t) {
-    objc_setAssociatedObject(view, kCDSystemTransformKey, [NSValue valueWithCGAffineTransform:t], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
-static id CDSafeValueForKey(id obj, NSString *key) {
+static id CDSafeKVC(id obj, NSString *key) {
     if (!obj || !key) return nil;
     @try {
         return [obj valueForKey:key];
-    } @catch (NSException *exception) {
+    } @catch (NSException *ex) {
         return nil;
     }
 }
 
-static void CDApplyShadowToView(UIView *view, CDPrefs *prefs) {
+static void CDApplyStockViewHidden(UIView *view, BOOL shouldHide) {
     if (!view) return;
-    if (prefs.enabled && prefs.depthShadowEnabled) {
-        view.layer.shadowColor = [UIColor blackColor].CGColor;
-        view.layer.shadowOpacity = (float)prefs.shadowOpacity;
-        view.layer.shadowRadius = prefs.shadowRadius;
-        view.layer.shadowOffset = CGSizeMake(0.0, 4.0);
-        view.layer.masksToBounds = NO;
-    } else {
-        view.layer.shadowOpacity = 0.0f;
-        view.layer.shadowRadius = 0.0;
-    }
+    CDSetFlag(view, kCDApplyingStockHideKey, YES);
+    view.hidden = shouldHide;
+    view.alpha = shouldHide ? 0.0 : 1.0;
+    CDSetFlag(view, kCDApplyingStockHideKey, NO);
 }
 
-static void CDDisableClippingChain(UIView *view, NSUInteger levels) {
-    UIView *current = view;
-    for (NSUInteger i = 0; i < levels && current != nil; i++) {
-        current.clipsToBounds = NO;
-        current.layer.masksToBounds = NO;
-        current = current.superview;
-    }
-}
-
-static void CDRefreshAllLiveViews(void) {
+static void CDRefreshAll(BOOL forceRescan) {
     CDInitRegistries();
+    if (forceRescan) {
+        [[CDWallpaperAnalyzer sharedAnalyzer] invalidateCache];
+    }
 
-    for (CSProminentTimeView *clockView in [gClockViews allObjects]) {
-        if ([clockView respondsToSelector:@selector(cd_applyCustomStyle)]) {
-            [clockView cd_applyCustomStyle];
+    for (CSProminentTimeView *v in [gStockTimeViews allObjects]) {
+        if ([v respondsToSelector:@selector(cd_applyHiddenState)]) [v cd_applyHiddenState];
+    }
+    for (CSProminentDisplayView *v in [gStockDisplayViews allObjects]) {
+        if ([v respondsToSelector:@selector(cd_applyHiddenState)]) [v cd_applyHiddenState];
+    }
+    for (SBFLockScreenDateView *v in [gIOS15DateViews allObjects]) {
+        if ([v respondsToSelector:@selector(cd_applyHiddenState)]) [v cd_applyHiddenState];
+    }
+    for (UIView *v in [gNativeDepthViews allObjects]) {
+        if ([v respondsToSelector:@selector(cd_applyNativeDepthSuppression)]) {
+            [(CSWallpaperFloatingLayerContainerView *)v cd_applyNativeDepthSuppression];
         }
     }
-    for (CSProminentDisplayView *displayView in [gDisplayViews allObjects]) {
-        if ([displayView respondsToSelector:@selector(cd_applyWidgetAndLayerStyle)]) {
-            [displayView cd_applyWidgetAndLayerStyle];
+    for (CSCoverSheetView *cs in [gCoverSheetViews allObjects]) {
+        if ([cs respondsToSelector:@selector(cd_refreshStageForceScan:)]) {
+            [cs cd_refreshStageForceScan:forceRescan];
         }
     }
-    for (UIView *depthView in [gDepthViews allObjects]) {
-        if ([depthView respondsToSelector:@selector(cd_applyDepthLayerStyle)]) {
-            [(CSWallpaperFloatingLayerContainerView *)depthView cd_applyDepthLayerStyle];
-        } else {
-            CDApplyDepthLayerAppearance(depthView);
-        }
-    }
-    for (PBUIPosterLockViewController *vc in [gLockViewControllers allObjects]) {
-        if ([vc respondsToSelector:@selector(cd_applyDepthStyle)]) {
-            [vc cd_applyDepthStyle];
-        }
-    }
-    for (SBFLockScreenDateView *dateView in [gIOS15DateViews allObjects]) {
-        if ([dateView respondsToSelector:@selector(cd_applyCustomStyle)]) {
-            [dateView cd_applyCustomStyle];
+}
+
+static void CDUpdateAllClockTimes(void) {
+    CDInitRegistries();
+    for (CSCoverSheetView *cs in [gCoverSheetViews allObjects]) {
+        if ([cs respondsToSelector:@selector(cd_updateClockTime)]) {
+            [cs cd_updateClockTime];
         }
     }
 }
 
 // ============================================================================
-// Group 1: iOS 16–17 Lock Screen Clock Stretching & Widgets
+// Group 1: CoverSheet Stage Mounting (iOS 15–17)
 // ============================================================================
 
-%group iOS16Clock
+%group CoverSheetStage
+
+%hook CSCoverSheetView
+
+- (void)didMoveToWindow {
+    %orig;
+    CDInitRegistries();
+    [gCoverSheetViews addObject:self];
+    [self cd_ensureStageMounted];
+    if (self.window) {
+        [self cd_refreshStageForceScan:NO];
+    }
+}
+
+- (void)layoutSubviews {
+    %orig;
+    CDInitRegistries();
+    [gCoverSheetViews addObject:self];
+    [self cd_ensureStageMounted];
+
+    CDLockScreenStageView *stage = objc_getAssociatedObject(self, kCDStageViewKey);
+    if (stage) {
+        stage.frame = self.bounds;
+        // Keep stage at index 0 (right above wallpaper, behind notifications/passcode/quick actions)
+        if (self.subviews.firstObject != stage) {
+            [self sendSubviewToBack:stage];
+        }
+    }
+}
+
+%new
+- (void)cd_ensureStageMounted {
+    CDLockScreenStageView *stage = objc_getAssociatedObject(self, kCDStageViewKey);
+    if (!stage) {
+        stage = [[CDLockScreenStageView alloc] initWithFrame:self.bounds];
+        objc_setAssociatedObject(self, kCDStageViewKey, stage, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self insertSubview:stage atIndex:0];
+    } else if (stage.superview != self) {
+        [self insertSubview:stage atIndex:0];
+    }
+}
+
+%new
+- (void)cd_refreshStageForceScan:(BOOL)forceScan {
+    [self cd_ensureStageMounted];
+    CDLockScreenStageView *stage = objc_getAssociatedObject(self, kCDStageViewKey);
+    if (!stage) return;
+
+    CDPrefs *prefs = [CDPrefs sharedPrefs];
+    if (!prefs.enabled) {
+        stage.hidden = YES;
+        return;
+    }
+
+    // Apply immediately with latest cached result for instant 60fps UI updates
+    CDWallpaperAnalyzer *analyzer = [CDWallpaperAnalyzer sharedAnalyzer];
+    [stage applyPreferencesAndResult:analyzer.latestResult];
+
+    // Trigger Vision wallpaper analysis when depth effect, contouring, or adaptive color needs it
+    BOOL needsAnalysis = (prefs.universalDepthEnabled ||
+                          prefs.contourEnabled ||
+                          prefs.colorPreset == CDColorPresetAdaptive);
+    if (needsAnalysis) {
+        __weak CDLockScreenStageView *weakStage = stage;
+        [analyzer analyzeCurrentWallpaperForce:forceScan completion:^(CDWallpaperAnalysisResult *result) {
+            __strong CDLockScreenStageView *strongStage = weakStage;
+            if (strongStage) {
+                [strongStage applyPreferencesAndResult:result];
+            }
+        }];
+    }
+}
+
+%new
+- (void)cd_updateClockTime {
+    CDLockScreenStageView *stage = objc_getAssociatedObject(self, kCDStageViewKey);
+    [stage.clockView updateTimeNow];
+}
+
+%end
+
+%end
+
+// ============================================================================
+// Group 2: Completely Hide Stock Clock on iOS 16–17
+// ============================================================================
+
+%group HideStockClockIOS16
 
 %hook CSProminentTimeView
 
 - (void)didMoveToWindow {
     %orig;
     CDInitRegistries();
-    [gClockViews addObject:self];
-    [self cd_applyCustomStyle];
+    [gStockTimeViews addObject:self];
+    [self cd_applyHiddenState];
 }
 
 - (void)layoutSubviews {
     %orig;
-    CDInitRegistries();
-    [gClockViews addObject:self];
-    [self cd_applyCustomStyle];
+    [self cd_applyHiddenState];
 }
 
-- (void)setFrame:(CGRect)frame {
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (!prefs.enabled) {
-        %orig;
+- (void)setHidden:(BOOL)hidden {
+    if (!CDIsFlagSet(self, kCDApplyingStockHideKey) && [CDPrefs sharedPrefs].enabled) {
+        %orig(YES);
         return;
     }
-    // Reset transform around frame mutation to avoid UIKit undefined behavior
-    CDSetFlag(self, kCDApplyingTransformKey, YES);
-    [self setTransform:CGAffineTransformIdentity];
-    CDSetFlag(self, kCDApplyingTransformKey, NO);
-
-    %orig(frame);
-    [self cd_applyCustomStyle];
-}
-
-- (void)setTransform:(CGAffineTransform)transform {
-    if (CDIsFlagSet(self, kCDApplyingTransformKey)) {
-        %orig;
-        return;
-    }
-    CDStoreSystemTransform(self, transform);
-
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (!prefs.enabled) {
-        %orig;
-        return;
-    }
-    CGAffineTransform custom = [prefs clockTransformForBounds:self.bounds];
-    CGAffineTransform combined = CGAffineTransformConcat(custom, transform);
-    %orig(combined);
+    %orig;
 }
 
 - (void)setAlpha:(CGFloat)alpha {
-    if (CDIsFlagSet(self, kCDApplyingAlphaKey)) {
-        %orig;
+    if (!CDIsFlagSet(self, kCDApplyingStockHideKey) && [CDPrefs sharedPrefs].enabled) {
+        %orig(0.0);
         return;
     }
-    CDStoreSystemAlpha(self, alpha);
-
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (!prefs.enabled) {
-        %orig;
-        return;
-    }
-    %orig(alpha * prefs.clockOpacity);
+    %orig;
 }
 
 %new
-- (void)cd_applyCustomStyle {
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-
-    if (prefs.enabled) {
-        CDDisableClippingChain(self, 3);
-        if ([self respondsToSelector:@selector(textLabel)] && self.textLabel) {
-            self.textLabel.clipsToBounds = NO;
-            self.textLabel.layer.masksToBounds = NO;
-        }
-    }
-
-    CGAffineTransform sysTransform = CDGetStoredSystemTransform(self);
-    CGAffineTransform targetTransform = prefs.enabled
-        ? CGAffineTransformConcat([prefs clockTransformForBounds:self.bounds], sysTransform)
-        : sysTransform;
-
-    CDSetFlag(self, kCDApplyingTransformKey, YES);
-    self.transform = targetTransform;
-    CDSetFlag(self, kCDApplyingTransformKey, NO);
-
-    CGFloat sysAlpha = CDGetStoredSystemAlpha(self);
-    CGFloat targetAlpha = prefs.enabled ? (sysAlpha * prefs.clockOpacity) : sysAlpha;
-
-    CDSetFlag(self, kCDApplyingAlphaKey, YES);
-    self.alpha = targetAlpha;
-    CDSetFlag(self, kCDApplyingAlphaKey, NO);
-
-    CDApplyShadowToView(self, prefs);
+- (void)cd_applyHiddenState {
+    CDApplyStockViewHidden(self, [CDPrefs sharedPrefs].enabled);
 }
 
 %end
@@ -231,55 +293,37 @@ static void CDRefreshAllLiveViews(void) {
 - (void)didMoveToWindow {
     %orig;
     CDInitRegistries();
-    [gDisplayViews addObject:self];
-    [self cd_applyWidgetAndLayerStyle];
+    [gStockDisplayViews addObject:self];
+    [self cd_applyHiddenState];
 }
 
 - (void)layoutSubviews {
     %orig;
-    CDInitRegistries();
-    [gDisplayViews addObject:self];
-    [self cd_applyWidgetAndLayerStyle];
+    [self cd_applyHiddenState];
 }
 
 %new
-- (void)cd_applyWidgetAndLayerStyle {
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
+- (void)cd_applyHiddenState {
+    BOOL hideStock = [CDPrefs sharedPrefs].enabled;
 
-    if (prefs.enabled) {
-        self.clipsToBounds = NO;
-        self.layer.masksToBounds = NO;
+    UIView *timeView = [self respondsToSelector:@selector(timeView)] ? self.timeView : CDSafeKVC(self, @"_timeView");
+    if ([timeView isKindOfClass:[UIView class]]) {
+        CDApplyStockViewHidden(timeView, hideStock);
     }
 
-    // Shift widget row cleanly below stretched clock
-    UIView *widgetRow = nil;
-    if ([self respondsToSelector:@selector(complicationRowView)]) {
-        widgetRow = self.complicationRowView;
+    UIView *subtitleView = [self respondsToSelector:@selector(subtitleView)] ? self.subtitleView : CDSafeKVC(self, @"_subtitleView");
+    if ([subtitleView isKindOfClass:[UIView class]]) {
+        CDApplyStockViewHidden(subtitleView, hideStock);
     }
-    if (!widgetRow) {
-        widgetRow = CDSafeValueForKey(self, @"_complicationRowView");
-    }
+}
 
-    if ([widgetRow isKindOfClass:[UIView class]]) {
-        UIView *timeView = [self respondsToSelector:@selector(timeView)] ? self.timeView : CDSafeValueForKey(self, @"_timeView");
-        CGFloat clockHeight = [timeView isKindOfClass:[UIView class]] ? CGRectGetHeight(timeView.bounds) : 100.0;
-        CGFloat widgetDy = [prefs effectiveWidgetOffsetYForClockHeight:clockHeight];
+%end
 
-        if (prefs.enabled && fabs(widgetDy) > 0.1) {
-            widgetRow.transform = CGAffineTransformMakeTranslation(0.0, widgetDy);
-        } else {
-            widgetRow.transform = CGAffineTransformIdentity;
-        }
-    }
+%hook CSProminentDisplayViewController
 
-    // Apply Z-layer priority relative to Depth Effect floating cutout
-    if (!prefs.enabled || prefs.layerPriority == CDLayerPriorityAuto) {
-        self.layer.zPosition = 0.0;
-    } else if (prefs.layerPriority == CDLayerPriorityClockAboveSubject) {
-        self.layer.zPosition = 500.0;
-    } else if (prefs.layerPriority == CDLayerPrioritySubjectAboveClock) {
-        self.layer.zPosition = 0.0;
-    }
+- (void)setDisplayDate:(id)date {
+    %orig;
+    CDUpdateAllClockTimes();
 }
 
 %end
@@ -287,10 +331,10 @@ static void CDRefreshAllLiveViews(void) {
 %end
 
 // ============================================================================
-// Group 2: iOS 15 Lock Screen Clock Stretching
+// Group 3: Completely Hide Stock Clock on iOS 15
 // ============================================================================
 
-%group iOS15Clock
+%group HideStockClockIOS15
 
 %hook SBFLockScreenDateView
 
@@ -298,46 +342,28 @@ static void CDRefreshAllLiveViews(void) {
     %orig;
     CDInitRegistries();
     [gIOS15DateViews addObject:self];
-    [self cd_applyCustomStyle];
+    [self cd_applyHiddenState];
 }
 
 - (void)layoutSubviews {
     %orig;
-    CDInitRegistries();
-    [gIOS15DateViews addObject:self];
-    [self cd_applyCustomStyle];
+    [self cd_applyHiddenState];
 }
 
 - (void)_updateLabels {
     %orig;
-    [self cd_applyCustomStyle];
+    [self cd_applyHiddenState];
+    CDUpdateAllClockTimes();
 }
 
 %new
-- (void)cd_applyCustomStyle {
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    UIView *timeLabel = CDSafeValueForKey(self, @"_timeLabel");
-    if (![timeLabel isKindOfClass:[UIView class]]) return;
-
-    if (prefs.enabled) {
-        CDDisableClippingChain(timeLabel, 3);
-        timeLabel.transform = [prefs clockTransformForBounds:timeLabel.bounds];
-        timeLabel.alpha = prefs.clockOpacity;
-    } else {
-        timeLabel.transform = CGAffineTransformIdentity;
-        timeLabel.alpha = 1.0;
-    }
-    CDApplyShadowToView(timeLabel, prefs);
-
-    // Optional date/subtitle push so elongated clocks don't collide on iOS 15
-    UIView *subtitleView = CDSafeValueForKey(self, @"_dateSubtitleView");
-    if ([subtitleView isKindOfClass:[UIView class]]) {
-        CGFloat clockHeight = CGRectGetHeight(timeLabel.bounds);
-        CGFloat dy = [prefs effectiveWidgetOffsetYForClockHeight:clockHeight];
-        if (prefs.enabled && fabs(dy) > 0.1) {
-            subtitleView.transform = CGAffineTransformMakeTranslation(0.0, dy);
-        } else {
-            subtitleView.transform = CGAffineTransformIdentity;
+- (void)cd_applyHiddenState {
+    BOOL hideStock = [CDPrefs sharedPrefs].enabled;
+    NSArray<NSString *> *keys = @[ @"_timeLabel", @"_dateSubtitleView", @"_customSubtitleView" ];
+    for (NSString *k in keys) {
+        UIView *sub = CDSafeKVC(self, k);
+        if ([sub isKindOfClass:[UIView class]]) {
+            CDApplyStockViewHidden(sub, hideStock);
         }
     }
 }
@@ -347,302 +373,85 @@ static void CDRefreshAllLiveViews(void) {
 %end
 
 // ============================================================================
-// Group 3: iOS 16–17 Depth Effect Foreground Layer (CoverSheet)
+// Group 4: Suppress Native iOS 16–17 Floating Depth Layer when Universal Depth is Active
+// (prevents double-cutout artifacts)
 // ============================================================================
 
-static void CDApplyDepthLayerAppearance(UIView *view) {
-    if (!view) return;
+static BOOL CDShouldSuppressNativeDepth(void) {
     CDPrefs *prefs = [CDPrefs sharedPrefs];
-
-    CGFloat sysAlpha = CDGetStoredSystemAlpha(view);
-    CGFloat targetAlpha = sysAlpha;
-    BOOL forceHide = NO;
-    BOOL forceShow = NO;
-
-    if (prefs.enabled) {
-        if (prefs.depthMode == CDDepthModeForceDisable) {
-            targetAlpha = 0.0;
-            forceHide = YES;
-        } else {
-            targetAlpha = sysAlpha * prefs.depthOpacity;
-            if (prefs.depthMode == CDDepthModeForceEnable || prefs.bypassDepthLimits) {
-                forceShow = YES;
-            }
-        }
-    }
-
-    CDSetFlag(view, kCDApplyingAlphaKey, YES);
-    view.alpha = targetAlpha;
-    CDSetFlag(view, kCDApplyingAlphaKey, NO);
-
-    if (forceHide || forceShow) {
-        CDSetFlag(view, kCDApplyingHiddenKey, YES);
-        view.hidden = forceHide ? YES : NO;
-        CDSetFlag(view, kCDApplyingHiddenKey, NO);
-    }
-
-    // Z-position layer priority
-    if (!prefs.enabled || prefs.layerPriority == CDLayerPriorityAuto) {
-        view.layer.zPosition = 0.0;
-    } else if (prefs.layerPriority == CDLayerPrioritySubjectAboveClock) {
-        view.layer.zPosition = 500.0;
-    } else if (prefs.layerPriority == CDLayerPriorityClockAboveSubject) {
-        view.layer.zPosition = -100.0;
-    }
+    return prefs.enabled && prefs.universalDepthEnabled;
 }
 
-%group DepthEffectCoverSheet
+%group SuppressNativeDepth
 
 %hook CSWallpaperFloatingLayerContainerView
 
 - (void)didMoveToWindow {
     %orig;
     CDInitRegistries();
-    [gDepthViews addObject:self];
-    [self cd_applyDepthLayerStyle];
-}
-
-- (void)layoutSubviews {
-    %orig;
-    CDInitRegistries();
-    [gDepthViews addObject:self];
-    [self cd_applyDepthLayerStyle];
-}
-
-- (void)setAlpha:(CGFloat)alpha {
-    if (CDIsFlagSet(self, kCDApplyingAlphaKey)) {
-        %orig;
-        return;
-    }
-    CDStoreSystemAlpha(self, alpha);
-
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (!prefs.enabled) {
-        %orig;
-        return;
-    }
-    if (prefs.depthMode == CDDepthModeForceDisable) {
-        %orig(0.0);
-        return;
-    }
-    %orig(alpha * prefs.depthOpacity);
+    [gNativeDepthViews addObject:self];
+    [self cd_applyNativeDepthSuppression];
 }
 
 - (void)setHidden:(BOOL)hidden {
-    if (CDIsFlagSet(self, kCDApplyingHiddenKey)) {
-        %orig;
+    if (!CDIsFlagSet(self, kCDApplyingStockHideKey) && CDShouldSuppressNativeDepth()) {
+        %orig(YES);
         return;
     }
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (prefs.enabled) {
-        if (prefs.depthMode == CDDepthModeForceDisable) {
-            %orig(YES);
-            return;
-        }
-        if (prefs.depthMode == CDDepthModeForceEnable || prefs.bypassDepthLimits) {
-            %orig(NO);
-            return;
-        }
+    %orig;
+}
+
+- (void)setAlpha:(CGFloat)alpha {
+    if (!CDIsFlagSet(self, kCDApplyingStockHideKey) && CDShouldSuppressNativeDepth()) {
+        %orig(0.0);
+        return;
     }
     %orig;
 }
 
 %new
-- (void)cd_applyDepthLayerStyle {
-    CDApplyDepthLayerAppearance(self);
+- (void)cd_applyNativeDepthSuppression {
+    if (CDShouldSuppressNativeDepth()) {
+        CDApplyStockViewHidden(self, YES);
+    } else {
+        CDApplyStockViewHidden(self, NO);
+    }
 }
 
 %end
-
-%end
-
-// ============================================================================
-// Group 4: iOS 16–17 Depth Effect Foreground Layer (PaperBoardUI)
-// ============================================================================
-
-%group DepthEffectPaperBoard
 
 %hook PBUIPosterFloatingView
 
 - (void)didMoveToWindow {
     %orig;
     CDInitRegistries();
-    [gDepthViews addObject:self];
-    [self cd_applyDepthLayerStyle];
-}
-
-- (void)layoutSubviews {
-    %orig;
-    CDInitRegistries();
-    [gDepthViews addObject:self];
-    [self cd_applyDepthLayerStyle];
-}
-
-- (void)setAlpha:(CGFloat)alpha {
-    if (CDIsFlagSet(self, kCDApplyingAlphaKey)) {
-        %orig;
-        return;
-    }
-    CDStoreSystemAlpha(self, alpha);
-
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (!prefs.enabled) {
-        %orig;
-        return;
-    }
-    if (prefs.depthMode == CDDepthModeForceDisable) {
-        %orig(0.0);
-        return;
-    }
-    %orig(alpha * prefs.depthOpacity);
+    [gNativeDepthViews addObject:self];
+    [self cd_applyNativeDepthSuppression];
 }
 
 - (void)setHidden:(BOOL)hidden {
-    if (CDIsFlagSet(self, kCDApplyingHiddenKey)) {
-        %orig;
+    if (!CDIsFlagSet(self, kCDApplyingStockHideKey) && CDShouldSuppressNativeDepth()) {
+        %orig(YES);
         return;
     }
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (prefs.enabled) {
-        if (prefs.depthMode == CDDepthModeForceDisable) {
-            %orig(YES);
-            return;
-        }
-        if (prefs.depthMode == CDDepthModeForceEnable || prefs.bypassDepthLimits) {
-            %orig(NO);
-            return;
-        }
+    %orig;
+}
+
+- (void)setAlpha:(CGFloat)alpha {
+    if (!CDIsFlagSet(self, kCDApplyingStockHideKey) && CDShouldSuppressNativeDepth()) {
+        %orig(0.0);
+        return;
     }
     %orig;
 }
 
 %new
-- (void)cd_applyDepthLayerStyle {
-    CDApplyDepthLayerAppearance(self);
-}
-
-%end
-
-%hook PBUIPosterLockViewController
-
-- (void)viewDidAppear:(BOOL)animated {
-    %orig;
-    CDInitRegistries();
-    [gLockViewControllers addObject:self];
-    [self cd_applyDepthStyle];
-}
-
-- (void)setFloatingLayerHidden:(BOOL)hidden {
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (prefs.enabled) {
-        if (prefs.depthMode == CDDepthModeForceDisable) {
-            %orig(YES);
-            return;
-        }
-        if (prefs.depthMode == CDDepthModeForceEnable || prefs.bypassDepthLimits) {
-            %orig(NO);
-            return;
-        }
+- (void)cd_applyNativeDepthSuppression {
+    if (CDShouldSuppressNativeDepth()) {
+        CDApplyStockViewHidden(self, YES);
+    } else {
+        CDApplyStockViewHidden(self, NO);
     }
-    %orig;
-}
-
-%new
-- (void)cd_applyDepthStyle {
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (prefs.enabled && [self respondsToSelector:@selector(setFloatingLayerHidden:)]) {
-        if (prefs.depthMode == CDDepthModeForceDisable) {
-            [self setFloatingLayerHidden:YES];
-        } else if (prefs.depthMode == CDDepthModeForceEnable || prefs.bypassDepthLimits) {
-            [self setFloatingLayerHidden:NO];
-        }
-    }
-
-    UIView *floatingView = nil;
-    if ([self respondsToSelector:@selector(floatingView)]) {
-        floatingView = [self floatingView];
-    }
-    if (!floatingView) {
-        floatingView = CDSafeValueForKey(self, @"_floatingView");
-    }
-    if ([floatingView isKindOfClass:[UIView class]]) {
-        [gDepthViews addObject:floatingView];
-        CDApplyDepthLayerAppearance(floatingView);
-    }
-}
-
-%end
-
-%end
-
-// ============================================================================
-// Group 5: PosterKit / PosterBoard Depth Eligibility & Bypass Limits
-// ============================================================================
-
-%group DepthEffectPosterKit
-
-%hook PRPosterRenderingConfiguration
-
-- (BOOL)isDepthEffectDisabled {
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (prefs.enabled) {
-        if (prefs.depthMode == CDDepthModeForceEnable) {
-            return NO;
-        }
-        if (prefs.depthMode == CDDepthModeForceDisable) {
-            return YES;
-        }
-    }
-    return %orig;
-}
-
-%end
-
-%hook PRMutablePosterRenderingConfiguration
-
-- (void)setDepthEffectDisabled:(BOOL)disabled {
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (prefs.enabled) {
-        if (prefs.depthMode == CDDepthModeForceEnable) {
-            %orig(NO);
-            return;
-        }
-        if (prefs.depthMode == CDDepthModeForceDisable) {
-            %orig(YES);
-            return;
-        }
-    }
-    %orig;
-}
-
-%end
-
-%hook PRPosterEnvironmentImpl
-
-- (BOOL)isDepthEffectDisabled {
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (prefs.enabled) {
-        if (prefs.depthMode == CDDepthModeForceDisable) {
-            return YES;
-        }
-        if (prefs.depthMode == CDDepthModeForceEnable || prefs.bypassDepthLimits) {
-            return NO;
-        }
-    }
-    return %orig;
-}
-
-- (BOOL)isDepthEffectDisallowed {
-    CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (prefs.enabled) {
-        if (prefs.depthMode == CDDepthModeForceDisable) {
-            return YES;
-        }
-        if (prefs.depthMode == CDDepthModeForceEnable || prefs.bypassDepthLimits) {
-            return NO;
-        }
-    }
-    return %orig;
 }
 
 %end
@@ -655,34 +464,58 @@ static void CDApplyDepthLayerAppearance(UIView *view) {
 
 %ctor {
     @autoreleasepool {
+        // Only run UI hooks inside SpringBoard (PosterBoard no longer needs stock clock hacks)
+        NSString *bundleID = [NSBundle mainBundle].bundleIdentifier;
+        if (![bundleID isEqualToString:@"com.apple.springboard"]) {
+            return;
+        }
+
         CDInitRegistries();
 
         CDPrefs *prefs = [CDPrefs sharedPrefs];
         [prefs startObservingDarwinNotifications];
 
-        [[NSNotificationCenter defaultCenter] addObserverForName:kCDPrefsDidChangeLocalNotification
-                                                          object:nil
-                                                           queue:[NSOperationQueue mainQueue]
-                                                      usingBlock:^(NSNotification *note) {
-            CDRefreshAllLiveViews();
+        NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+        [nc addObserverForName:kCDPrefsDidChangeLocalNotification
+                        object:nil
+                         queue:[NSOperationQueue mainQueue]
+                    usingBlock:^(NSNotification *note) {
+            BOOL forceScan = [note.userInfo[@"rescan"] boolValue];
+            CDRefreshAll(forceScan);
         }];
 
-        // Clock hooks: iOS 16–17 vs iOS 15
-        if (objc_getClass("CSProminentTimeView") != nil) {
-            %init(iOS16Clock);
-        } else if (objc_getClass("SBFLockScreenDateView") != nil) {
-            %init(iOS15Clock);
+        // Automatically rescan wallpaper whenever iOS changes the Lock Screen wallpaper
+        NSArray<NSString *> *wallNotifs = @[
+            @"SBFWallpaperDidChangeNotification",
+            @"SBWallpaperDidChangeNotification",
+            @"PBUIWallpaperDidChangeNotification"
+        ];
+        for (NSString *n in wallNotifs) {
+            [nc addObserverForName:n object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    CDRefreshAll(YES);
+                });
+            }];
         }
 
-        // Depth effect hooks (iOS 16–17)
-        if (objc_getClass("CSWallpaperFloatingLayerContainerView") != nil) {
-            %init(DepthEffectCoverSheet);
+        [nc addObserverForName:UIApplicationSignificantTimeChangeNotification
+                        object:nil
+                         queue:[NSOperationQueue mainQueue]
+                    usingBlock:^(NSNotification *note) {
+            CDUpdateAllClockTimes();
+        }];
+
+        if (objc_getClass("CSCoverSheetView") != nil) {
+            %init(CoverSheetStage);
         }
-        if (objc_getClass("PBUIPosterFloatingView") != nil || objc_getClass("PBUIPosterLockViewController") != nil) {
-            %init(DepthEffectPaperBoard);
+        if (objc_getClass("CSProminentTimeView") != nil) {
+            %init(HideStockClockIOS16);
+        } else if (objc_getClass("SBFLockScreenDateView") != nil) {
+            %init(HideStockClockIOS15);
         }
-        if (objc_getClass("PRPosterRenderingConfiguration") != nil || objc_getClass("PRPosterEnvironmentImpl") != nil) {
-            %init(DepthEffectPosterKit);
+        if (objc_getClass("CSWallpaperFloatingLayerContainerView") != nil ||
+            objc_getClass("PBUIPosterFloatingView") != nil) {
+            %init(SuppressNativeDepth);
         }
     }
 }

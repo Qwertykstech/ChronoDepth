@@ -1,60 +1,86 @@
 #import <Foundation/Foundation.h>
-#import <CoreGraphics/CoreGraphics.h>
+#import <UIKit/UIKit.h>
 
 FOUNDATION_EXTERN NSString *const kCDPrefsDomain;
 FOUNDATION_EXTERN NSString *const kCDPrefsReloadNotification;
+FOUNDATION_EXTERN NSString *const kCDPrefsRescanWallpaperNotification;
 FOUNDATION_EXTERN NSString *const kCDPrefsDidChangeLocalNotification;
+FOUNDATION_EXTERN NSString *const kCDCustomWallpaperPath;
 
-typedef NS_ENUM(NSInteger, CDStretchAnchor) {
-    CDStretchAnchorTop = 0,    // Stretches downward like iOS 26
-    CDStretchAnchorCenter = 1, // Stretches symmetrically from center
-    CDStretchAnchorBottom = 2  // Stretches upward
+typedef NS_ENUM(NSInteger, CDClockStyle) {
+    CDClockStyleIOS26Tall = 0,       // Tall iOS 26 Liquid Glass / Solid stretched clock
+    CDClockStyleAdaptiveContour = 1, // One UI / Spider-Man per-digit contour-wrapping clock
+    CDClockStylePixelStacked = 2,    // Google Pixel large 2-line stacked rounded clock
+    CDClockStylePixelMinimal = 3     // Google Pixel compact top-left rounded clock
 };
 
-typedef NS_ENUM(NSInteger, CDDepthMode) {
-    CDDepthModeSystem = 0,       // Keep iOS default behavior
-    CDDepthModeForceEnable = 1,  // Force depth effect enabled
-    CDDepthModeForceDisable = 2  // Force depth effect disabled
+typedef NS_ENUM(NSInteger, CDMaterialStyle) {
+    CDMaterialStyleGlass = 0, // Liquid Glass (translucent gradient + specular rim)
+    CDMaterialStyleSolid = 1  // Solid (Monolith)
+};
+
+typedef NS_ENUM(NSInteger, CDTimeFormat) {
+    CDTimeFormatAuto = 0,
+    CDTimeFormat24H = 1,
+    CDTimeFormat12H = 2
+};
+
+typedef NS_ENUM(NSInteger, CDColorPreset) {
+    CDColorPresetWhite = 0,
+    CDColorPresetAdaptive = 1,
+    CDColorPresetCyan = 2,
+    CDColorPresetSkyBlue = 3,
+    CDColorPresetLavender = 4,
+    CDColorPresetPixelCoral = 5,
+    CDColorPresetWarmCream = 6,
+    CDColorPresetGold = 7,
+    CDColorPresetMint = 8,
+    CDColorPresetCustomHex = 9
 };
 
 typedef NS_ENUM(NSInteger, CDLayerPriority) {
-    CDLayerPriorityAuto = 0,              // System Z ordering
-    CDLayerPrioritySubjectAboveClock = 1, // Force depth cutout above clock
-    CDLayerPriorityClockAboveSubject = 2  // Force clock above depth cutout
+    CDLayerPrioritySubjectAboveClock = 0, // Depth subject cutout above clock
+    CDLayerPriorityClockAboveSubject = 1  // Clock above subject
 };
 
 @interface CDPrefs : NSObject
 
 @property (nonatomic, assign, readonly) BOOL enabled;
 
-// Clock geometry & stretching
-@property (nonatomic, assign, readonly) CGFloat heightScale;
-@property (nonatomic, assign, readonly) CGFloat widthScale;
-@property (nonatomic, assign, readonly) CGFloat uniformScale;
-@property (nonatomic, assign, readonly) CDStretchAnchor stretchAnchor;
-@property (nonatomic, assign, readonly) CGFloat offsetX;
-@property (nonatomic, assign, readonly) CGFloat offsetY;
-@property (nonatomic, assign, readonly) CGFloat rotationDegrees;
-@property (nonatomic, assign, readonly) BOOL autoPushWidgets;
-@property (nonatomic, assign, readonly) CGFloat widgetOffsetY;
+// Custom Clock Style & Geometry
+@property (nonatomic, assign, readonly) CDClockStyle clockStyle;
+@property (nonatomic, assign, readonly) CDMaterialStyle materialStyle;
+@property (nonatomic, assign, readonly) CGFloat fontWeight;      // -0.8 .. +0.8
+@property (nonatomic, assign, readonly) CGFloat clockHeight;     // 0.7 .. 2.8
+@property (nonatomic, assign, readonly) CGFloat clockScale;      // 0.6 .. 1.6
+@property (nonatomic, assign, readonly) CGFloat offsetX;         // -120 .. 120
+@property (nonatomic, assign, readonly) CGFloat offsetY;         // -120 .. 220
+@property (nonatomic, assign, readonly) BOOL showDate;
+@property (nonatomic, assign, readonly) CDTimeFormat timeFormat;
 
-// Depth effect (iOS 16-17)
-@property (nonatomic, assign, readonly) CDDepthMode depthMode;
-@property (nonatomic, assign, readonly) BOOL bypassDepthLimits;
-@property (nonatomic, assign, readonly) CGFloat depthOpacity;
+// Color & Appearance
+@property (nonatomic, assign, readonly) CDColorPreset colorPreset;
+@property (nonatomic, copy, readonly) NSString *customHexColor;
+@property (nonatomic, assign, readonly) CGFloat clockOpacity;    // 0.15 .. 1.0
+@property (nonatomic, assign, readonly) CGFloat shadowStrength;  // 0.0 .. 1.0
+
+// Object Contouring (Wrapping digits around subject)
+@property (nonatomic, assign, readonly) BOOL contourEnabled;
+@property (nonatomic, assign, readonly) CGFloat contourStrength; // 0.0 .. 1.0
+@property (nonatomic, assign, readonly) CGFloat contourGap;      // -45 .. +45 pt
+
+// Universal Depth Effect (Works on ALL wallpapers, iOS 15-17)
+@property (nonatomic, assign, readonly) BOOL universalDepthEnabled;
+@property (nonatomic, assign, readonly) CGFloat depthOpacity;     // 0.0 .. 1.0
+@property (nonatomic, assign, readonly) CGFloat depthSensitivity; // 0.10 .. 0.90
+@property (nonatomic, assign, readonly) CGFloat depthFeather;     // 0.0 .. 6.0
 @property (nonatomic, assign, readonly) CDLayerPriority layerPriority;
-
-// Appearance & 3D shadow
-@property (nonatomic, assign, readonly) CGFloat clockOpacity;
-@property (nonatomic, assign, readonly) BOOL depthShadowEnabled;
-@property (nonatomic, assign, readonly) CGFloat shadowOpacity;
-@property (nonatomic, assign, readonly) CGFloat shadowRadius;
+@property (nonatomic, assign, readonly) BOOL useCustomWallpaperImage;
 
 + (instancetype)sharedPrefs;
 - (void)reload;
 - (void)startObservingDarwinNotifications;
 
-- (CGAffineTransform)clockTransformForBounds:(CGRect)bounds;
-- (CGFloat)effectiveWidgetOffsetYForClockHeight:(CGFloat)clockHeight;
+- (UIColor *)resolvedClockColorWithAdaptiveAccent:(UIColor *)adaptiveColor;
 
 @end

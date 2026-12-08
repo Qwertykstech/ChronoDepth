@@ -15,6 +15,8 @@ extern char **environ;
 
 static NSString *const kCDDomain = @"com.chronodepth.prefs";
 static NSString *const kCDReloadNotify = @"com.chronodepth.prefs/ReloadPrefs";
+static NSString *const kCDRescanNotify = @"com.chronodepth.prefs/RescanWallpaper";
+static NSString *const kCDCustomWallpaperPath = @"/var/mobile/Library/Preferences/com.chronodepth.wallpaper.jpg";
 
 @implementation CDRootListController
 
@@ -51,35 +53,35 @@ static NSString *const kCDReloadNotify = @"com.chronodepth.prefs/ReloadPrefs";
     CGFloat width = CGRectGetWidth(self.view.bounds);
     if (width <= 0) width = 375.0;
 
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 132.0)];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 136.0)];
     header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
 
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16.0, 12.0, width - 32.0, 108.0)];
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16.0, 12.0, width - 32.0, 112.0)];
     card.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    card.layer.cornerRadius = 18.0;
+    card.layer.cornerRadius = 20.0;
     card.layer.masksToBounds = YES;
 
     CAGradientLayer *gradient = [CAGradientLayer layer];
     gradient.frame = card.bounds;
     gradient.colors = @[
-        (id)[UIColor colorWithRed:0.10 green:0.16 blue:0.32 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.22 green:0.34 blue:0.64 alpha:1.0].CGColor,
-        (id)[UIColor colorWithRed:0.38 green:0.24 blue:0.56 alpha:1.0].CGColor
+        (__bridge id)[UIColor colorWithRed:0.08 green:0.12 blue:0.26 alpha:1.0].CGColor,
+        (__bridge id)[UIColor colorWithRed:0.20 green:0.28 blue:0.60 alpha:1.0].CGColor,
+        (__bridge id)[UIColor colorWithRed:0.55 green:0.18 blue:0.42 alpha:1.0].CGColor
     ];
     gradient.startPoint = CGPointMake(0.0, 0.0);
     gradient.endPoint = CGPointMake(1.0, 1.0);
     [card.layer insertSublayer:gradient atIndex:0];
 
-    UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(20.0, 22.0, width - 72.0, 34.0)];
+    UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(20.0, 20.0, width - 72.0, 34.0)];
     titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    titleLabel.text = @"ChronoDepth";
+    titleLabel.text = @"ChronoDepth 2.0";
     titleLabel.textColor = [UIColor whiteColor];
-    titleLabel.font = [UIFont systemFontOfSize:28.0 weight:UIFontWeightBold];
+    titleLabel.font = [UIFont systemFontOfSize:27.0 weight:UIFontWeightBold];
 
-    UILabel *subtitleLabel = [[UILabel alloc] initWithFrame:CGRectMake(20.0, 58.0, width - 72.0, 36.0)];
+    UILabel *subtitleLabel = [[UILabel alloc] initWithFrame:CGRectMake(20.0, 56.0, width - 72.0, 42.0)];
     subtitleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    subtitleLabel.text = [self cd_localized:@"HEADER_SUBTITLE" fallback:@"Lock Screen Clock Stretch & Depth Effect • v1.0.0"];
-    subtitleLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
+    subtitleLabel.text = [self cd_localized:@"HEADER_SUBTITLE" fallback:@"Custom Lock Screen Clocks, Object Contour & Universal Depth"];
+    subtitleLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.88];
     subtitleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
     subtitleLabel.numberOfLines = 2;
 
@@ -103,6 +105,16 @@ static NSString *const kCDReloadNotify = @"com.chronodepth.prefs/ReloadPrefs";
     }
 }
 
+- (void)_postDarwinNotification:(NSString *)name {
+    CFNotificationCenterPostNotification(
+        CFNotificationCenterGetDarwinNotifyCenter(),
+        (__bridge CFStringRef)name,
+        NULL,
+        NULL,
+        YES
+    );
+}
+
 - (id)readPreferenceValue:(PSSpecifier *)specifier {
     NSString *key = [specifier propertyForKey:@"key"];
     if (!key) return [specifier propertyForKey:@"default"];
@@ -124,18 +136,95 @@ static NSString *const kCDReloadNotify = @"com.chronodepth.prefs/ReloadPrefs";
                              (__bridge CFStringRef)kCDDomain);
     CFPreferencesAppSynchronize((__bridge CFStringRef)kCDDomain);
 
-    CFNotificationCenterPostNotification(
-        CFNotificationCenterGetDarwinNotifyCenter(),
-        (__bridge CFStringRef)kCDReloadNotify,
-        NULL,
-        NULL,
-        YES
-    );
+    BOOL triggersRescan = ([key isEqualToString:@"depthSensitivity"] ||
+                           [key isEqualToString:@"depthFeather"] ||
+                           [key isEqualToString:@"useCustomWallpaperImage"]);
+    [self _postDarwinNotification:(triggersRescan ? kCDRescanNotify : kCDReloadNotify)];
+}
+
+#pragma mark - Custom Actions
+
+- (void)editCustomHexColor {
+    CFPropertyListRef cfCur = CFPreferencesCopyAppValue(CFSTR("customHexColor"), (__bridge CFStringRef)kCDDomain);
+    NSString *currentHex = cfCur ? CFBridgingRelease(cfCur) : @"#FFFFFF";
+
+    NSString *title = [self cd_localized:@"HEX_ALERT_TITLE" fallback:@"Custom HEX Color"];
+    NSString *msg = [self cd_localized:@"HEX_ALERT_MSG" fallback:@"Enter color in #RRGGBB format (e.g. #FFA8B8 or #00E5FF)."];
+    NSString *cancel = [self cd_localized:@"CANCEL" fallback:@"Cancel"];
+
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+                                                                   message:msg
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.text = currentHex;
+        tf.placeholder = @"#FFFFFF";
+        tf.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+    }];
+
+    [alert addAction:[UIAlertAction actionWithTitle:cancel style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSString *entered = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (entered.length == 0) return;
+        if (![entered hasPrefix:@"#"]) {
+            entered = [@"#" stringByAppendingString:entered];
+        }
+        CFPreferencesSetAppValue(CFSTR("customHexColor"), (__bridge CFPropertyListRef)entered, (__bridge CFStringRef)kCDDomain);
+        CFPreferencesSetAppValue(CFSTR("colorPreset"), (__bridge CFPropertyListRef)@(9), (__bridge CFStringRef)kCDDomain);
+        CFPreferencesAppSynchronize((__bridge CFStringRef)kCDDomain);
+        [self _postDarwinNotification:kCDReloadNotify];
+        [self reloadSpecifiers];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)pickWallpaperPhoto {
+    if (![UIImagePickerController isSourceTypeAvailable:UIImagePickerControllerSourceTypePhotoLibrary]) {
+        return;
+    }
+    UIImagePickerController *picker = [[UIImagePickerController alloc] init];
+    picker.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)imagePickerController:(UIImagePickerController *)picker
+didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> *)info {
+    UIImage *img = info[UIImagePickerControllerOriginalImage];
+    [picker dismissViewControllerAnimated:YES completion:^{
+        if (!img) return;
+        NSData *jpeg = UIImageJPEGRepresentation(img, 0.92);
+        if (jpeg && [jpeg writeToFile:kCDCustomWallpaperPath atomically:YES]) {
+            CFPreferencesSetAppValue(CFSTR("useCustomWallpaperImage"), kCFBooleanTrue, (__bridge CFStringRef)kCDDomain);
+            CFPreferencesAppSynchronize((__bridge CFStringRef)kCDDomain);
+            [self _postDarwinNotification:kCDRescanNotify];
+            [self reloadSpecifiers];
+
+            NSString *title = [self cd_localized:@"PHOTO_SAVED_TITLE" fallback:@"Photo Applied"];
+            NSString *msg = [self cd_localized:@"PHOTO_SAVED_MSG" fallback:@"Wallpaper photo saved and sent to Depth & Contour engine."];
+            UIAlertController *ok = [UIAlertController alertControllerWithTitle:title message:msg preferredStyle:UIAlertControllerStyleAlert];
+            [ok addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:ok animated:YES completion:nil];
+        }
+    }];
+}
+
+- (void)imagePickerControllerDidCancel:(UIImagePickerController *)picker {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)rescanWallpaperNow {
+    [self _postDarwinNotification:kCDRescanNotify];
+
+    NSString *title = [self cd_localized:@"RESCAN_DONE_TITLE" fallback:@"Rescanning Wallpaper"];
+    NSString *msg = [self cd_localized:@"RESCAN_DONE_MSG" fallback:@"Depth cutout and object contour are being updated right now."];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:msg preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)respringAction {
     NSString *title = [self cd_localized:@"RESPRING_ALERT_TITLE" fallback:@"Respring?"];
-    NSString *msg = [self cd_localized:@"RESPRING_ALERT_MSG" fallback:@"SpringBoard and PosterBoard will restart to apply all Depth Effect changes."];
+    NSString *msg = [self cd_localized:@"RESPRING_ALERT_MSG" fallback:@"SpringBoard will restart to cleanly reload ChronoDepth."];
     NSString *cancel = [self cd_localized:@"CANCEL" fallback:@"Cancel"];
     NSString *confirm = [self cd_localized:@"RESPRING_BUTTON" fallback:@"Respring"];
 
@@ -151,14 +240,6 @@ static NSString *const kCDReloadNotify = @"com.chronodepth.prefs/ReloadPrefs";
 
 - (void)cd_performRespring {
     pid_t pid;
-
-    // Restart PosterBoard first so PosterKit depth configuration reloads cleanly on iOS 16-17
-    const char *killallPath = ROOT_PATH("/usr/bin/killall");
-    if (access(killallPath, X_OK) == 0) {
-        const char *pbArgs[] = {"killall", "-9", "PosterBoard", NULL};
-        posix_spawn(&pid, killallPath, NULL, NULL, (char *const *)pbArgs, environ);
-    }
-
     const char *sbreloadPath = ROOT_PATH("/usr/bin/sbreload");
     if (access(sbreloadPath, X_OK) == 0) {
         const char *args[] = {"sbreload", NULL};
@@ -166,6 +247,7 @@ static NSString *const kCDReloadNotify = @"com.chronodepth.prefs/ReloadPrefs";
         return;
     }
 
+    const char *killallPath = ROOT_PATH("/usr/bin/killall");
     if (access(killallPath, X_OK) == 0) {
         const char *sbArgs[] = {"killall", "-9", "backboardd", NULL};
         posix_spawn(&pid, killallPath, NULL, NULL, (char *const *)sbArgs, environ);
@@ -174,7 +256,7 @@ static NSString *const kCDReloadNotify = @"com.chronodepth.prefs/ReloadPrefs";
 
 - (void)resetPreferences {
     NSString *title = [self cd_localized:@"RESET_ALERT_TITLE" fallback:@"Reset Settings?"];
-    NSString *msg = [self cd_localized:@"RESET_ALERT_MSG" fallback:@"All clock stretch and Depth Effect settings will return to defaults."];
+    NSString *msg = [self cd_localized:@"RESET_ALERT_MSG" fallback:@"All ChronoDepth clock styles, contour, and Depth Effect settings will return to defaults."];
     NSString *cancel = [self cd_localized:@"CANCEL" fallback:@"Cancel"];
     NSString *confirm = [self cd_localized:@"RESET_BUTTON" fallback:@"Reset"];
 
@@ -185,24 +267,20 @@ static NSString *const kCDReloadNotify = @"com.chronodepth.prefs/ReloadPrefs";
     [alert addAction:[UIAlertAction actionWithTitle:confirm style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         NSArray<NSString *> *keys = @[
             @"enabled",
-            @"heightScale", @"widthScale", @"uniformScale", @"stretchAnchor",
-            @"offsetX", @"offsetY", @"rotationDegrees",
-            @"autoPushWidgets", @"widgetOffsetY",
-            @"depthMode", @"bypassDepthLimits", @"depthOpacity", @"layerPriority",
-            @"clockOpacity", @"depthShadowEnabled", @"shadowOpacity", @"shadowRadius"
+            @"clockStyle", @"materialStyle", @"fontWeight", @"clockHeight", @"clockScale",
+            @"offsetX", @"offsetY", @"showDate", @"timeFormat",
+            @"colorPreset", @"customHexColor", @"clockOpacity", @"shadowStrength",
+            @"contourEnabled", @"contourStrength", @"contourGap",
+            @"universalDepthEnabled", @"depthOpacity", @"depthSensitivity", @"depthFeather",
+            @"layerPriority", @"useCustomWallpaperImage"
         ];
         for (NSString *k in keys) {
             CFPreferencesSetAppValue((__bridge CFStringRef)k, NULL, (__bridge CFStringRef)kCDDomain);
         }
         CFPreferencesAppSynchronize((__bridge CFStringRef)kCDDomain);
+        [[NSFileManager defaultManager] removeItemAtPath:kCDCustomWallpaperPath error:nil];
 
-        CFNotificationCenterPostNotification(
-            CFNotificationCenterGetDarwinNotifyCenter(),
-            (__bridge CFStringRef)kCDReloadNotify,
-            NULL,
-            NULL,
-            YES
-        );
+        [self _postDarwinNotification:kCDRescanNotify];
         [self reloadSpecifiers];
     }]];
     [self presentViewController:alert animated:YES completion:nil];

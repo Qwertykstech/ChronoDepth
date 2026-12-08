@@ -26,86 +26,14 @@
 			<string>ENABLE_TWEAK</string>
 		</dict>
 
-		<!-- CLOCK STRETCH & LENGTH -->
+		<!-- CLOCK STYLE & TYPOGRAPHY -->
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>SECTION_STRETCH</string>
+			<string>SECTION_STYLE</string>
 			<key>footerText</key>
-			<string>FOOTER_STRETCH</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>cellClass</key>
-			<string>CDSliderCell</string>
-			<key>height</key>
-			<integer>78</integer>
-			<key>default</key>
-			<real>1.0</real>
-			<key>min</key>
-			<real>0.5</real>
-			<key>max</key>
-			<real>2.8</real>
-			<key>cdSuffix</key>
-			<string>x</string>
-			<key>cdDecimals</key>
-			<integer>2</integer>
-			<key>defaults</key>
-			<string>com.chronodepth.prefs</string>
-			<key>key</key>
-			<string>heightScale</string>
-			<key>label</key>
-			<string>HEIGHT_SCALE</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>cellClass</key>
-			<string>CDSliderCell</string>
-			<key>height</key>
-			<integer>78</integer>
-			<key>default</key>
-			<real>1.0</real>
-			<key>min</key>
-			<real>0.5</real>
-			<key>max</key>
-			<real>2.0</real>
-			<key>cdSuffix</key>
-			<string>x</string>
-			<key>cdDecimals</key>
-			<integer>2</integer>
-			<key>defaults</key>
-			<string>com.chronodepth.prefs</string>
-			<key>key</key>
-			<string>widthScale</string>
-			<key>label</key>
-			<string>WIDTH_SCALE</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>cellClass</key>
-			<string>CDSliderCell</string>
-			<key>height</key>
-			<integer>78</integer>
-			<key>default</key>
-			<real>1.0</real>
-			<key>min</key>
-			<real>0.5</real>
-			<key>max</key>
-			<real>2.0</real>
-			<key>cdSuffix</key>
-			<string>x</string>
-			<key>cdDecimals</key>
-			<integer>2</integer>
-			<key>defaults</key>
-			<string>com.chronodepth.prefs</string>
-			<key>key</key>
-			<string>uniformScale</string>
-			<key>label</key>
-			<string>UNIFORM_SCALE</string>
+			<string>FOOTER_STYLE</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -117,29 +45,119 @@
 			<key>defaults</key>
 			<string>com.chronodepth.prefs</string>
 			<key>key</key>
-			<string>stretchAnchor</string>
+			<string>clockStyle</string>
 			<key>label</key>
-			<string>STRETCH_ANCHOR</string>
+			<string>CLOCK_STYLE</string>
 			<key>validValues</key>
 			<array>
 				<integer>0</integer>
 				<integer>1</integer>
 				<integer>2</integer>
+				<integer>3</integer>
 			</array>
 			<key>validTitles</key>
 			<array>
-				<string>ANCHOR_TOP</string>
-				<string>ANCHOR_CENTER</string>
-				<string>ANCHOR_BOTTOM</string>
+				<string>STYLE_IOS26_TALL</string>
+				<string>STYLE_ADAPTIVE_CONTOUR</string>
+				<string>STYLE_PIXEL_STACKED</string>
+				<string>STYLE_PIXEL_MINIMAL</string>
 			</array>
 		</dict>
-
-		<!-- POSITION & WIDGETS -->
 		<dict>
 			<key>cell</key>
-			<string>PSGroupCell</string>
+			<string>PSLinkListCell</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.chronodepth.prefs</string>
+			<key>key</key>
+			<string>materialStyle</string>
 			<key>label</key>
-			<string>SECTION_POSITION</string>
+			<string>MATERIAL_STYLE</string>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+			</array>
+			<key>validTitles</key>
+			<array>
+				<string>MATERIAL_GLASS</string>
+				<string>MATERIAL_SOLID</string>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>cellClass</key>
+			<string>CDSliderCell</string>
+			<key>height</key>
+			<integer>78</integer>
+			<key>default</key>
+			<real>0.35</real>
+			<key>min</key>
+			<real>-0.8</real>
+			<key>max</key>
+			<real>0.8</real>
+			<key>cdSuffix</key>
+			<string></string>
+			<key>cdDecimals</key>
+			<integer>2</integer>
+			<key>defaults</key>
+			<string>com.chronodepth.prefs</string>
+			<key>key</key>
+			<string>fontWeight</string>
+			<key>label</key>
+			<string>FONT_WEIGHT</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>cellClass</key>
+			<string>CDSliderCell</string>
+			<key>height</key>
+			<integer>78</integer>
+			<key>default</key>
+			<real>1.75</real>
+			<key>min</key>
+			<real>0.7</real>
+			<key>max</key>
+			<real>2.8</real>
+			<key>cdSuffix</key>
+			<string>x</string>
+			<key>cdDecimals</key>
+			<integer>2</integer>
+			<key>defaults</key>
+			<string>com.chronodepth.prefs</string>
+			<key>key</key>
+			<string>clockHeight</string>
+			<key>label</key>
+			<string>CLOCK_HEIGHT</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>cellClass</key>
+			<string>CDSliderCell</string>
+			<key>height</key>
+			<integer>78</integer>
+			<key>default</key>
+			<real>1.0</real>
+			<key>min</key>
+			<real>0.6</real>
+			<key>max</key>
+			<real>1.6</real>
+			<key>cdSuffix</key>
+			<string>x</string>
+			<key>cdDecimals</key>
+			<integer>2</integer>
+			<key>defaults</key>
+			<string>com.chronodepth.prefs</string>
+			<key>key</key>
+			<string>clockScale</string>
+			<key>label</key>
+			<string>CLOCK_SCALE</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -151,9 +169,9 @@
 			<key>default</key>
 			<real>0.0</real>
 			<key>min</key>
-			<real>-150.0</real>
+			<real>-120.0</real>
 			<key>max</key>
-			<real>150.0</real>
+			<real>120.0</real>
 			<key>cdSuffix</key>
 			<string> pt</string>
 			<key>cdDecimals</key>
@@ -175,9 +193,9 @@
 			<key>default</key>
 			<real>0.0</real>
 			<key>min</key>
-			<real>-200.0</real>
+			<real>-120.0</real>
 			<key>max</key>
-			<real>250.0</real>
+			<real>220.0</real>
 			<key>cdSuffix</key>
 			<string> pt</string>
 			<key>cdDecimals</key>
@@ -191,73 +209,15 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>cellClass</key>
-			<string>CDSliderCell</string>
-			<key>height</key>
-			<integer>78</integer>
-			<key>default</key>
-			<real>0.0</real>
-			<key>min</key>
-			<real>-45.0</real>
-			<key>max</key>
-			<real>45.0</real>
-			<key>cdSuffix</key>
-			<string>°</string>
-			<key>cdDecimals</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.chronodepth.prefs</string>
-			<key>key</key>
-			<string>rotationDegrees</string>
-			<key>label</key>
-			<string>ROTATION</string>
-		</dict>
-		<dict>
-			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
 			<true/>
 			<key>defaults</key>
 			<string>com.chronodepth.prefs</string>
 			<key>key</key>
-			<string>autoPushWidgets</string>
+			<string>showDate</string>
 			<key>label</key>
-			<string>AUTO_PUSH_WIDGETS</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>cellClass</key>
-			<string>CDSliderCell</string>
-			<key>height</key>
-			<integer>78</integer>
-			<key>default</key>
-			<real>0.0</real>
-			<key>min</key>
-			<real>-100.0</real>
-			<key>max</key>
-			<real>250.0</real>
-			<key>cdSuffix</key>
-			<string> pt</string>
-			<key>cdDecimals</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.chronodepth.prefs</string>
-			<key>key</key>
-			<string>widgetOffsetY</string>
-			<key>label</key>
-			<string>WIDGET_OFFSET_Y</string>
-		</dict>
-
-		<!-- DEPTH EFFECT -->
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>SECTION_DEPTH</string>
-			<key>footerText</key>
-			<string>FOOTER_DEPTH</string>
+			<string>SHOW_DATE</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -269,9 +229,9 @@
 			<key>defaults</key>
 			<string>com.chronodepth.prefs</string>
 			<key>key</key>
-			<string>depthMode</string>
+			<string>timeFormat</string>
 			<key>label</key>
-			<string>DEPTH_MODE</string>
+			<string>TIME_FORMAT</string>
 			<key>validValues</key>
 			<array>
 				<integer>0</integer>
@@ -280,10 +240,128 @@
 			</array>
 			<key>validTitles</key>
 			<array>
-				<string>DEPTH_MODE_SYSTEM</string>
-				<string>DEPTH_MODE_FORCE_ON</string>
-				<string>DEPTH_MODE_FORCE_OFF</string>
+				<string>TIME_FORMAT_AUTO</string>
+				<string>TIME_FORMAT_24H</string>
+				<string>TIME_FORMAT_12H</string>
 			</array>
+		</dict>
+
+		<!-- COLOR & APPEARANCE -->
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>SECTION_COLOR</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.chronodepth.prefs</string>
+			<key>key</key>
+			<string>colorPreset</string>
+			<key>label</key>
+			<string>COLOR_PRESET</string>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+				<integer>5</integer>
+				<integer>6</integer>
+				<integer>7</integer>
+				<integer>8</integer>
+				<integer>9</integer>
+			</array>
+			<key>validTitles</key>
+			<array>
+				<string>COLOR_WHITE</string>
+				<string>COLOR_ADAPTIVE</string>
+				<string>COLOR_CYAN</string>
+				<string>COLOR_SKY_BLUE</string>
+				<string>COLOR_LAVENDER</string>
+				<string>COLOR_PIXEL_CORAL</string>
+				<string>COLOR_WARM_CREAM</string>
+				<string>COLOR_GOLD</string>
+				<string>COLOR_MINT</string>
+				<string>COLOR_CUSTOM_HEX</string>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>EDIT_CUSTOM_HEX</string>
+			<key>action</key>
+			<string>editCustomHexColor</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>cellClass</key>
+			<string>CDSliderCell</string>
+			<key>height</key>
+			<integer>78</integer>
+			<key>default</key>
+			<real>0.95</real>
+			<key>min</key>
+			<real>0.15</real>
+			<key>max</key>
+			<real>1.0</real>
+			<key>cdPercent</key>
+			<true/>
+			<key>cdSuffix</key>
+			<string>%</string>
+			<key>cdDecimals</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.chronodepth.prefs</string>
+			<key>key</key>
+			<string>clockOpacity</string>
+			<key>label</key>
+			<string>CLOCK_OPACITY</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>cellClass</key>
+			<string>CDSliderCell</string>
+			<key>height</key>
+			<integer>78</integer>
+			<key>default</key>
+			<real>0.25</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>max</key>
+			<real>1.0</real>
+			<key>cdPercent</key>
+			<true/>
+			<key>cdSuffix</key>
+			<string>%</string>
+			<key>cdDecimals</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.chronodepth.prefs</string>
+			<key>key</key>
+			<string>shadowStrength</string>
+			<key>label</key>
+			<string>SHADOW_STRENGTH</string>
+		</dict>
+
+		<!-- OBJECT CONTOURING -->
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>SECTION_CONTOUR</string>
+			<key>footerText</key>
+			<string>FOOTER_CONTOUR</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -293,9 +371,81 @@
 			<key>defaults</key>
 			<string>com.chronodepth.prefs</string>
 			<key>key</key>
-			<string>bypassDepthLimits</string>
+			<string>contourEnabled</string>
 			<key>label</key>
-			<string>BYPASS_DEPTH_LIMITS</string>
+			<string>CONTOUR_ENABLED</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>cellClass</key>
+			<string>CDSliderCell</string>
+			<key>height</key>
+			<integer>78</integer>
+			<key>default</key>
+			<real>0.85</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>max</key>
+			<real>1.0</real>
+			<key>cdPercent</key>
+			<true/>
+			<key>cdSuffix</key>
+			<string>%</string>
+			<key>cdDecimals</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.chronodepth.prefs</string>
+			<key>key</key>
+			<string>contourStrength</string>
+			<key>label</key>
+			<string>CONTOUR_STRENGTH</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>cellClass</key>
+			<string>CDSliderCell</string>
+			<key>height</key>
+			<integer>78</integer>
+			<key>default</key>
+			<real>6.0</real>
+			<key>min</key>
+			<real>-45.0</real>
+			<key>max</key>
+			<real>45.0</real>
+			<key>cdSuffix</key>
+			<string> pt</string>
+			<key>cdDecimals</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.chronodepth.prefs</string>
+			<key>key</key>
+			<string>contourGap</string>
+			<key>label</key>
+			<string>CONTOUR_GAP</string>
+		</dict>
+
+		<!-- UNIVERSAL DEPTH EFFECT -->
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>SECTION_DEPTH</string>
+			<key>footerText</key>
+			<string>FOOTER_DEPTH</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.chronodepth.prefs</string>
+			<key>key</key>
+			<string>universalDepthEnabled</string>
+			<key>label</key>
+			<string>UNIVERSAL_DEPTH_ENABLED</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -325,6 +475,56 @@
 		</dict>
 		<dict>
 			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>cellClass</key>
+			<string>CDSliderCell</string>
+			<key>height</key>
+			<integer>78</integer>
+			<key>default</key>
+			<real>0.50</real>
+			<key>min</key>
+			<real>0.10</real>
+			<key>max</key>
+			<real>0.90</real>
+			<key>cdPercent</key>
+			<true/>
+			<key>cdSuffix</key>
+			<string>%</string>
+			<key>cdDecimals</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.chronodepth.prefs</string>
+			<key>key</key>
+			<string>depthSensitivity</string>
+			<key>label</key>
+			<string>DEPTH_SENSITIVITY</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>cellClass</key>
+			<string>CDSliderCell</string>
+			<key>height</key>
+			<integer>78</integer>
+			<key>default</key>
+			<real>1.5</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>max</key>
+			<real>6.0</real>
+			<key>cdSuffix</key>
+			<string> px</string>
+			<key>cdDecimals</key>
+			<integer>1</integer>
+			<key>defaults</key>
+			<string>com.chronodepth.prefs</string>
+			<key>key</key>
+			<string>depthFeather</string>
+			<key>label</key>
+			<string>DEPTH_FEATHER</string>
+		</dict>
+		<dict>
+			<key>cell</key>
 			<string>PSLinkListCell</string>
 			<key>detail</key>
 			<string>PSListItemsController</string>
@@ -340,48 +540,12 @@
 			<array>
 				<integer>0</integer>
 				<integer>1</integer>
-				<integer>2</integer>
 			</array>
 			<key>validTitles</key>
 			<array>
-				<string>PRIORITY_AUTO</string>
 				<string>PRIORITY_SUBJECT_TOP</string>
 				<string>PRIORITY_CLOCK_TOP</string>
 			</array>
-		</dict>
-
-		<!-- APPEARANCE & 3D SHADOW -->
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>SECTION_APPEARANCE</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>cellClass</key>
-			<string>CDSliderCell</string>
-			<key>height</key>
-			<integer>78</integer>
-			<key>default</key>
-			<real>1.0</real>
-			<key>min</key>
-			<real>0.1</real>
-			<key>max</key>
-			<real>1.0</real>
-			<key>cdPercent</key>
-			<true/>
-			<key>cdSuffix</key>
-			<string>%</string>
-			<key>cdDecimals</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.chronodepth.prefs</string>
-			<key>key</key>
-			<string>clockOpacity</string>
-			<key>label</key>
-			<string>CLOCK_OPACITY</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -391,59 +555,25 @@
 			<key>defaults</key>
 			<string>com.chronodepth.prefs</string>
 			<key>key</key>
-			<string>depthShadowEnabled</string>
+			<string>useCustomWallpaperImage</string>
 			<key>label</key>
-			<string>DEPTH_SHADOW_ENABLED</string>
+			<string>USE_CUSTOM_PHOTO</string>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>cellClass</key>
-			<string>CDSliderCell</string>
-			<key>height</key>
-			<integer>78</integer>
-			<key>default</key>
-			<real>0.45</real>
-			<key>min</key>
-			<real>0.0</real>
-			<key>max</key>
-			<real>1.0</real>
-			<key>cdPercent</key>
-			<true/>
-			<key>cdSuffix</key>
-			<string>%</string>
-			<key>cdDecimals</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.chronodepth.prefs</string>
-			<key>key</key>
-			<string>shadowOpacity</string>
+			<string>PSButtonCell</string>
 			<key>label</key>
-			<string>SHADOW_OPACITY</string>
+			<string>PICK_WALLPAPER_PHOTO</string>
+			<key>action</key>
+			<string>pickWallpaperPhoto</string>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSSliderCell</string>
-			<key>cellClass</key>
-			<string>CDSliderCell</string>
-			<key>height</key>
-			<integer>78</integer>
-			<key>default</key>
-			<real>10.0</real>
-			<key>min</key>
-			<real>0.0</real>
-			<key>max</key>
-			<real>30.0</real>
-			<key>cdSuffix</key>
-			<string> pt</string>
-			<key>cdDecimals</key>
-			<integer>0</integer>
-			<key>defaults</key>
-			<string>com.chronodepth.prefs</string>
-			<key>key</key>
-			<string>shadowRadius</string>
+			<string>PSButtonCell</string>
 			<key>label</key>
-			<string>SHADOW_RADIUS</string>
+			<string>RESCAN_WALLPAPER</string>
+			<key>action</key>
+			<string>rescanWallpaperNow</string>
 		</dict>
 
 		<!-- ACTIONS -->

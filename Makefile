@@ -7,9 +7,9 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = ChronoDepth
 
-ChronoDepth_FILES = src/CDPrefs.m src/Tweak.xm
+ChronoDepth_FILES = src/CDPrefs.m src/CDWallpaperAnalyzer.m src/CDCustomClockView.m src/Tweak.xm
 ChronoDepth_CFLAGS = -fobjc-arc -Isrc
-ChronoDepth_FRAMEWORKS = UIKit QuartzCore CoreGraphics
+ChronoDepth_FRAMEWORKS = UIKit QuartzCore CoreGraphics CoreText CoreImage Vision CoreVideo
 
 SUBPROJECTS += ChronoDepthPrefs
 

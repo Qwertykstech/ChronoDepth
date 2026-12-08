@@ -1,53 +1,81 @@
-"HEADER_SUBTITLE" = "Длина часов и эффект глубины • iOS 15–17";
+"HEADER_SUBTITLE" = "Стили часов, окантовка объекта и универсальная глубина";
 
 "SECTION_GENERAL" = "Основные";
-"FOOTER_GENERAL" = "Большинство настроек применяются мгновенно на экране блокировки. Нажмите на число справа от ползунка, чтобы ввести точное значение.";
+"FOOTER_GENERAL" = "Стоковые часы и дата iOS полностью скрываются и заменяются движком ChronoDepth. Нажмите на число справа от ползунка, чтобы ввести точное значение.";
 "ENABLE_TWEAK" = "Включить ChronoDepth";
 
-"SECTION_STRETCH" = "Длина и масштаб часов";
-"FOOTER_STRETCH" = "Увеличьте «Высоту (Длину)», чтобы вытянуть часы вниз как в iOS 26.";
-"HEIGHT_SCALE" = "Высота (Длина)";
-"WIDTH_SCALE" = "Ширина";
-"UNIFORM_SCALE" = "Общий масштаб";
-"STRETCH_ANCHOR" = "Точка растягивания";
-"ANCHOR_TOP" = "Сверху (растягивать вниз, как iOS 26)";
-"ANCHOR_CENTER" = "По центру";
-"ANCHOR_BOTTOM" = "Снизу (растягивать вверх)";
+"SECTION_STYLE" = "Стиль и размер часов";
+"FOOTER_STYLE" = "Выберите один из 4 стилей (iOS 26 Стекло/Монолит, Адаптивная окантовка One UI, Pixel двухстрочные или Pixel слева), толщину шрифта и высоту цифр.";
+"CLOCK_STYLE" = "Стиль часов";
+"STYLE_IOS26_TALL" = "iOS 26 Высокие (Стекло / Монолит)";
+"STYLE_ADAPTIVE_CONTOUR" = "Адаптивные — Окантовка объекта";
+"STYLE_PIXEL_STACKED" = "Pixel — Двухстрочные (17 / 45)";
+"STYLE_PIXEL_MINIMAL" = "Pixel — Компактные слева (17:46)";
 
-"SECTION_POSITION" = "Позиция и виджеты";
+"MATERIAL_STYLE" = "Материал цифр";
+"MATERIAL_GLASS" = "Стекло (Liquid Glass)";
+"MATERIAL_SOLID" = "Монолит (Сплошной)";
+
+"FONT_WEIGHT" = "Толщина шрифта";
+"CLOCK_HEIGHT" = "Высота (Длина)";
+"CLOCK_SCALE" = "Общий масштаб";
 "OFFSET_X" = "Смещение по X";
 "OFFSET_Y" = "Смещение по Y";
-"ROTATION" = "Поворот";
-"AUTO_PUSH_WIDGETS" = "Автосдвиг виджетов под часы";
-"WIDGET_OFFSET_Y" = "Доп. сдвиг виджетов по Y";
+"SHOW_DATE" = "Показывать дату";
+"TIME_FORMAT" = "Формат времени";
+"TIME_FORMAT_AUTO" = "Системный";
+"TIME_FORMAT_24H" = "24-часовой";
+"TIME_FORMAT_12H" = "12-часовой";
 
-"SECTION_DEPTH" = "Эффект глубины (iOS 16–17)";
-"FOOTER_DEPTH" = "Позволяет принудительно включить эффект глубины даже с виджетами или сильно вытянутыми часами, регулировать прозрачность переднего слоя и порядок слоёв. Для смены режима глубины может потребоваться Respring.";
-"DEPTH_MODE" = "Режим эффекта глубины";
-"DEPTH_MODE_SYSTEM" = "Системный";
-"DEPTH_MODE_FORCE_ON" = "Принудительно включить";
-"DEPTH_MODE_FORCE_OFF" = "Принудительно выключить";
-"BYPASS_DEPTH_LIMITS" = "Снять лимиты (виджеты / перекрытие)";
-"DEPTH_OPACITY" = "Сила / прозрачность слоя глубины";
-"LAYER_PRIORITY" = "Приоритет слоёв";
-"PRIORITY_AUTO" = "Авто (системный)";
-"PRIORITY_SUBJECT_TOP" = "Объект всегда поверх часов";
-"PRIORITY_CLOCK_TOP" = "Часы всегда поверх объекта";
-
-"SECTION_APPEARANCE" = "Внешний вид и 3D-тень";
+"SECTION_COLOR" = "Цвет и тень";
+"COLOR_PRESET" = "Цвет часов";
+"COLOR_WHITE" = "Белый";
+"COLOR_ADAPTIVE" = "Авто по обоям";
+"COLOR_CYAN" = "Голубой";
+"COLOR_SKY_BLUE" = "Небесный";
+"COLOR_LAVENDER" = "Лавандовый";
+"COLOR_PIXEL_CORAL" = "Розовый (Pixel)";
+"COLOR_WARM_CREAM" = "Тёплый кремовый";
+"COLOR_GOLD" = "Золотой";
+"COLOR_MINT" = "Мятный";
+"COLOR_CUSTOM_HEX" = "Свой HEX-цвет";
+"EDIT_CUSTOM_HEX" = "Ввести свой HEX-цвет...";
 "CLOCK_OPACITY" = "Прозрачность часов";
-"DEPTH_SHADOW_ENABLED" = "Тень для объёма (3D)";
-"SHADOW_OPACITY" = "Интенсивность тени";
-"SHADOW_RADIUS" = "Размытие тени";
+"SHADOW_STRENGTH" = "Объёмная тень";
+
+"SECTION_CONTOUR" = "Окантовка объекта на обоях";
+"FOOTER_CONTOUR" = "Каждая цифра подстраивает свою длину под контур объекта на обоях (например, голову персонажа или силуэт), аккуратно огибая его. Отрицательный отступ слегка прячет кончики цифр за объект.";
+"CONTOUR_ENABLED" = "Окантовывать объект цифрами";
+"CONTOUR_STRENGTH" = "Сила окантовки";
+"CONTOUR_GAP" = "Отступ от контура объекта";
+
+"SECTION_DEPTH" = "Универсальный эффект глубины (все обои)";
+"FOOTER_DEPTH" = "Нейросеть Vision автоматически вырезает объект с любых обоев (люди, персонажи, авто, горы) даже на iOS 15 и с виджетами. Если автозахват не видит живые/особые обои — просто выберите фото обоев вручную.";
+"UNIVERSAL_DEPTH_ENABLED" = "Эффект глубины на всех обоях";
+"DEPTH_OPACITY" = "Прозрачность слоя глубины";
+"DEPTH_SENSITIVITY" = "Чувствительность вырезки объекта";
+"DEPTH_FEATHER" = "Мягкость краёв вырезки";
+"LAYER_PRIORITY" = "Порядок слоёв";
+"PRIORITY_SUBJECT_TOP" = "Объект поверх часов";
+"PRIORITY_CLOCK_TOP" = "Часы поверх объекта";
+"USE_CUSTOM_PHOTO" = "Использовать выбранное фото";
+"PICK_WALLPAPER_PHOTO" = "Выбрать фото обоев из галереи...";
+"RESCAN_WALLPAPER" = "Пересканировать обои сейчас";
 
 "SECTION_ACTIONS" = "Действия";
-"APPLY_RESPRING" = "Применить (Respring)";
-"RESET_DEFAULTS" = "Сбросить настройки";
+"APPLY_RESPRING" = "Перезапустить SpringBoard (Respring)";
+"RESET_DEFAULTS" = "Сбросить все настройки";
 
 "RESPRING_BUTTON" = "Respring";
 "RESPRING_ALERT_TITLE" = "Выполнить Respring?";
-"RESPRING_ALERT_MSG" = "SpringBoard и PosterBoard будут перезапущены для применения всех настроек эффекта глубины.";
+"RESPRING_ALERT_MSG" = "SpringBoard будет перезапущен для полной перезагрузки ChronoDepth.";
 "RESET_ALERT_TITLE" = "Сбросить настройки?";
-"RESET_ALERT_MSG" = "Все настройки длины часов и эффекта глубины вернутся к значениям по умолчанию.";
+"RESET_ALERT_MSG" = "Все стили часов, настройки окантовки и эффекта глубины вернутся к стандартным.";
 "RESET_BUTTON" = "Сбросить";
+"HEX_ALERT_TITLE" = "Свой HEX-цвет";
+"HEX_ALERT_MSG" = "Введите цвет в формате #RRGGBB (например #FFA8B8 или #00E5FF).";
+"PHOTO_SAVED_TITLE" = "Фото применено";
+"PHOTO_SAVED_MSG" = "Фотография сохранена и отправлена в движок глубины и окантовки.";
+"RESCAN_DONE_TITLE" = "Обои пересканируются";
+"RESCAN_DONE_MSG" = "Вырезка глубины и контур объекта обновляются прямо сейчас.";
 "CANCEL" = "Отмена";
