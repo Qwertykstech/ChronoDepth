@@ -10,25 +10,24 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install build dependencies
+      - name: Install Theos & iOS SDK on Ubuntu
         run: |
-          brew install ldid dpkg xz
-
-      - name: Install Theos & iOS SDK
-        run: |
+          export CI=1
           export THEOS="$HOME/theos"
-          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
-          mkdir -p "$THEOS/sdks"
-          curl -fsSL https://github.com/theos/sdks/archive/refs/heads/master.tar.gz | tar -xz -C /tmp
-          cp -R /tmp/sdks-master/iPhoneOS16*.sdk "$THEOS/sdks/" 2>/dev/null || cp -R /tmp/sdks-master/iPhoneOS*.sdk "$THEOS/sdks/"
-          ls -la "$THEOS/sdks"
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)" </dev/null
+          if ! ls "$THEOS/sdks"/iPhoneOS16*.sdk >/dev/null 2>&1; then
+            curl -fsSL https://github.com/theos/sdks/archive/refs/heads/master.tar.gz | tar -xz -C /tmp
+            cp -R /tmp/sdks-master/iPhoneOS16*.sdk "$THEOS/sdks/" 2>/dev/null || cp -R /tmp/sdks-master/iPhoneOS*.sdk "$THEOS/sdks/"
+          fi
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          ls -la "$THEOS/sdks"
 
       - name: Build Rootless .deb (Dopamine / palera1n rootless)
         run: |
