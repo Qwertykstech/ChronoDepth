@@ -1,0 +1,59 @@
+name: Build ChronoDepth (.deb)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          brew install ldid dpkg xz
+
+      - name: Install Theos & iOS SDK
+        run: |
+          export THEOS="$HOME/theos"
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          mkdir -p "$THEOS/sdks"
+          curl -fsSL https://github.com/theos/sdks/archive/refs/heads/master.tar.gz | tar -xz -C /tmp
+          cp -R /tmp/sdks-master/iPhoneOS16*.sdk "$THEOS/sdks/" 2>/dev/null || cp -R /tmp/sdks-master/iPhoneOS*.sdk "$THEOS/sdks/"
+          ls -la "$THEOS/sdks"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+
+      - name: Build Rootless .deb (Dopamine / palera1n rootless)
+        run: |
+          make clean
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mkdir -p build_out/rootless
+          cp packages/*.deb build_out/rootless/
+          ls -lh build_out/rootless/
+
+      - name: Build Rootful .deb (palera1n rootful)
+        run: |
+          make clean
+          make package FINALPACKAGE=1
+          mkdir -p build_out/rootful
+          cp packages/*.deb build_out/rootful/
+          ls -lh build_out/rootful/
+
+      - name: Upload Rootless .deb Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChronoDepth-rootless-deb
+          path: build_out/rootless/*.deb
+
+      - name: Upload Rootful .deb Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChronoDepth-rootful-deb
+          path: build_out/rootful/*.deb
