@@ -29,7 +29,7 @@ jobs:
         run: |
           export CI=1
           export THEOS="$HOME/theos"
-          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)" </dev/null
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)" </dev/null || true
           if ! ls "$THEOS/sdks"/iPhoneOS16*.sdk >/dev/null 2>&1; then
             curl -fsSL https://github.com/theos/sdks/archive/refs/heads/master.tar.gz | tar -xz -C /tmp
             cp -R /tmp/sdks-master/iPhoneOS16*.sdk "$THEOS/sdks/" 2>/dev/null || cp -R /tmp/sdks-master/iPhoneOS*.sdk "$THEOS/sdks/"
@@ -75,6 +75,10 @@ jobs:
 
           cp build_out/rootless/*.deb repo/debs/
           cp build_out/rootful/*.deb repo/debs/
+          if [ -f assets/icon.png ]; then
+            cp assets/icon.png repo/icon.png
+            cp assets/icon.png repo/CydiaIcon.png
+          fi
 
           cd repo
           dpkg-scanpackages -m debs > Packages
@@ -114,12 +118,12 @@ jobs:
                 "views": [
                   {
                     "class": "DepictionHeaderView",
-                    "title": "ChronoDepth 0.3",
+                    "title": "ChronoDepth 0.7",
                     "useBoldText": true
                   },
                   {
                     "class": "DepictionMarkdownView",
-                    "markdown": "Полностью заменяет стоковые часы экрана блокировки на **iOS 15–17** (Rootless & Rootful).\n\n- **4 стиля часов**: iOS 26 Высокие (Стекло / Монолит), Адаптивные с окантовкой объекта (One UI), Pixel Двухстрочные, Pixel Компактные\n- **Liquid Glass**: стеклянный градиент, блик и кромка\n- **Окантовка объекта**: цифры подстраивают длину под контур объекта на обоях\n- **Универсальный эффект глубины**: нейросеть Vision работает на всех обоях и даже на iOS 15"
+                    "markdown": "Полностью заменяет стоковые часы, PIN-экран и Пункт управления на **iOS 15–17** (Rootless & Rootful).\n\n- **4 стиля часов**: iOS 26 Высокие (Стекло / Монолит), One UI Окантовка объекта, Pixel Двухстрочные, Pixel Компактные\n- **Универсальный эффект глубины и окантовка**: нейросеть Vision + отделение фона от объекта на всех обоях\n- **Шторка Android 16 Material 3 Expressive**: раздельные плитки, полоса яркости, живой медиаплеер, плавные анимации открытия/закрытия и всплывающие окна при зажатии (Интернет, Bluetooth, Режимы, **интерактивный луч Фонарика**, Питание)\n- **Экран ввода PIN-кода в стиле Pixel**: чистые крупные цифры на тёмных кругах с морфингом при нажатии и капсульной кнопкой экстренного вызова"
                   },
                   {
                     "class": "DepictionSeparatorView"
@@ -127,7 +131,7 @@ jobs:
                   {
                     "class": "DepictionTableTextView",
                     "title": "Версия",
-                    "text": "0.3"
+                    "text": "0.7"
                   },
                   {
                     "class": "DepictionTableTextView",
@@ -161,11 +165,12 @@ jobs:
           </head>
           <body>
             <div class="card">
+              <img src="icon.png" alt="ChronoDepth" style="width:84px;height:84px;border-radius:20px;margin-bottom:14px;box-shadow:0 8px 24px rgba(0,0,0,0.45);">
               <h1>ChronoDepth</h1>
               <p>Официальный Sileo-репозиторий твика для кастомизации часов, окантовки объектов и универсального эффекта глубины (iOS 15–17).</p>
-              <a class="btn sileo" href="sileo://source/https://qwertykstech.github.io/ChronoDepth/">Добавить в Sileo</a>
-              <a class="btn zebra" href="zbra://sources/add/https://qwertykstech.github.io/ChronoDepth/">Добавить в Zebra</a>
-              <code>https://qwertykstech.github.io/ChronoDepth/</code>
+              <a class="btn sileo" href="sileo://source/https://qwertykstech.github.io/chronodepth/">Добавить в Sileo</a>
+              <a class="btn zebra" href="zbra://sources/add/https://qwertykstech.github.io/chronodepth/">Добавить в Zebra</a>
+              <code>https://qwertykstech.github.io/chronodepth/</code>
             </div>
           </body>
           </html>
