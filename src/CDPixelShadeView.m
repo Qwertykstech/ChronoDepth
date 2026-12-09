@@ -1,413 +1,205 @@
 #import "CDPixelShadeView.h"
 #import "CDPrefs.h"
 #import "CDWallpaperAnalyzer.h"
-#import <AVFoundation/AVFoundation.h>
+#import "CDSystemBridge.h"
+#import "CDShadeDialogs.h"
 #import <QuartzCore/QuartzCore.h>
-#import <objc/runtime.h>
-#import <objc/message.h>
-#import <dlfcn.h>
 #import <math.h>
 
+static void CDHapticImpact(UIImpactFeedbackStyle style) {
+    UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:style];
+    [gen prepare];
+    [gen impactOccurred];
+}
+
 // ============================================================================
-// Runtime iOS Hardware / System Toggles (Zero private headers, 100% crash-safe)
+// Android 16 Expressive Brightness Slider (Vertical Bar Handle + Gap!)
 // ============================================================================
 
-typedef struct {
-    BOOL active;
-    BOOL enabled;
-    BOOL sunSchedulePermitted;
-    int mode;
-    struct {
-        struct { int hour; int minute; } fromTime;
-        struct { int hour; int minute; } toTime;
-    } schedule;
-    unsigned long long disableFlags;
-    BOOL available;
-} CDBlueLightStatusData;
+@interface CDExpressiveBrightnessBar : UIControl
+@property (nonatomic, assign) CGFloat value;
+@property (nonatomic, strong) UIView *leftFillView;
+@property (nonatomic, strong) UIView *rightTrackView;
+@property (nonatomic, strong) UIView *handlePillView;
+@property (nonatomic, strong) UIImageView *sunIconView;
+@property (nonatomic, copy) void (^onBrightnessChanged)(CGFloat value);
+- (void)applyAccentColor:(UIColor *)accent trackColor:(UIColor *)track;
+@end
 
-typedef void (*CDBKSDisplayBrightnessSetFunc)(float level, int unknown);
+@implementation CDExpressiveBrightnessBar
 
-static void CDSetSystemBrightness(CGFloat level) {
-    float clamped = (float)MAX(0.01, MIN(1.0, level));
-    [UIScreen mainScreen].brightness = clamped;
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.heightAnchor constraintEqualToConstant:46.0].active = YES;
 
-    static CDBKSDisplayBrightnessSetFunc bksSet = NULL;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        void *handle = dlopen("/System/Library/PrivateFrameworks/BackBoardServices.framework/BackBoardServices", RTLD_LAZY);
-        if (handle) {
-            bksSet = (CDBKSDisplayBrightnessSetFunc)dlsym(handle, "BKSDisplayBrightnessSet");
-        }
-    });
-    if (bksSet) {
-        bksSet(clamped, 1);
+        _leftFillView = [[UIView alloc] init];
+        _leftFillView.layer.cornerRadius = 14.0;
+        _leftFillView.userInteractionEnabled = NO;
+        [self addSubview:_leftFillView];
+
+        _rightTrackView = [[UIView alloc] init];
+        _rightTrackView.layer.cornerRadius = 14.0;
+        _rightTrackView.userInteractionEnabled = NO;
+        [self addSubview:_rightTrackView];
+
+        _handlePillView = [[UIView alloc] init];
+        _handlePillView.layer.cornerRadius = 2.5;
+        _handlePillView.userInteractionEnabled = NO;
+        [self addSubview:_handlePillView];
+
+        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:17.0 weight:UIImageSymbolWeightMedium];
+        _sunIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"sun.max.circle" withConfiguration:cfg]];
+        _sunIconView.userInteractionEnabled = NO;
+        _sunIconView.contentMode = UIViewContentModeScaleAspectFit;
+        [self addSubview:_sunIconView];
     }
+    return self;
 }
 
-static id CDSharedInstanceOfClass(NSString *className, NSString *selectorName) {
-    Class cls = NSClassFromString(className);
-    SEL sel = NSSelectorFromString(selectorName);
-    if (!cls || ![cls respondsToSelector:sel]) return nil;
-    @try {
-        typedef id (*GetterIMP)(id, SEL);
-        return ((GetterIMP)objc_msgSend)(cls, sel);
-    } @catch (NSException *ex) {
-        return nil;
-    }
+- (void)setValue:(CGFloat)value {
+    _value = MAX(0.05, MIN(1.0, value));
+    [self setNeedsLayout];
 }
 
-// --- Wi-Fi ---
-static BOOL CDGetWiFiEnabled(NSString **outSSID) {
-    id mgr = CDSharedInstanceOfClass(@"SBWiFiManager", @"sharedInstance");
-    if (!mgr) return NO;
-    @try {
-        SEL enSel = NSSelectorFromString(@"wiFiEnabled");
-        BOOL enabled = NO;
-        if ([mgr respondsToSelector:enSel]) {
-            typedef BOOL (*BoolIMP)(id, SEL);
-            enabled = ((BoolIMP)objc_msgSend)(mgr, enSel);
-        }
-        if (outSSID && enabled) {
-            SEL netSel = NSSelectorFromString(@"currentNetworkName");
-            if ([mgr respondsToSelector:netSel]) {
-                typedef NSString *(*StrIMP)(id, SEL);
-                *outSSID = ((StrIMP)objc_msgSend)(mgr, netSel);
-            }
-        }
-        return enabled;
-    } @catch (NSException *ex) { return NO; }
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat W = CGRectGetWidth(self.bounds);
+    CGFloat H = CGRectGetHeight(self.bounds);
+    if (W <= 20.0) return;
+
+    CGFloat barH = 34.0;
+    CGFloat barY = (H - barH) * 0.5;
+    CGFloat handleW = 4.5;
+    CGFloat handleH = 44.0;
+    CGFloat gap = 6.0;
+
+    CGFloat usableW = W - handleW - gap * 2.0;
+    CGFloat handleX = gap + usableW * self.value;
+    handleX = MAX(18.0, MIN(W - 22.0, handleX));
+
+    CGFloat leftW = MAX(12.0, handleX - gap);
+    CGFloat rightX = handleX + handleW + gap;
+    CGFloat rightW = MAX(0.0, W - rightX);
+
+    self.leftFillView.frame = CGRectMake(0.0, barY, leftW, barH);
+    self.handlePillView.frame = CGRectMake(handleX, (H - handleH) * 0.5, handleW, handleH);
+    self.rightTrackView.frame = CGRectMake(rightX, barY, rightW, barH);
+    self.rightTrackView.hidden = (rightW < 8.0);
+
+    self.sunIconView.frame = CGRectMake(W - 32.0, (H - 22.0) * 0.5, 22.0, 22.0);
 }
 
-static void CDToggleWiFi(void) {
-    id mgr = CDSharedInstanceOfClass(@"SBWiFiManager", @"sharedInstance");
-    if (!mgr) return;
-    @try {
-        BOOL cur = CDGetWiFiEnabled(NULL);
-        SEL setSel = NSSelectorFromString(@"setWiFiEnabled:");
-        if ([mgr respondsToSelector:setSel]) {
-            typedef void (*SetBoolIMP)(id, SEL, BOOL);
-            ((SetBoolIMP)objc_msgSend)(mgr, setSel, !cur);
-        }
-    } @catch (NSException *ex) {}
+- (void)applyAccentColor:(UIColor *)accent trackColor:(UIColor *)track {
+    self.leftFillView.backgroundColor = accent;
+    self.handlePillView.backgroundColor = accent;
+    self.rightTrackView.backgroundColor = track;
+    self.sunIconView.tintColor = (self.value > 0.88)
+        ? [UIColor colorWithRed:0.20 green:0.13 blue:0.09 alpha:1.0]
+        : [UIColor colorWithWhite:0.90 alpha:0.92];
 }
 
-// --- Bluetooth ---
-static id CDGetBluetoothManager(void) {
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        dlopen("/System/Library/PrivateFrameworks/BluetoothManager.framework/BluetoothManager", RTLD_LAZY);
-    });
-    return CDSharedInstanceOfClass(@"BluetoothManager", @"sharedInstance");
+- (void)_updateWithTouch:(UITouch *)touch {
+    CGFloat x = [touch locationInView:self].x;
+    CGFloat W = MAX(1.0, CGRectGetWidth(self.bounds));
+    self.value = MAX(0.05, MIN(1.0, x / W));
+    if (self.onBrightnessChanged) self.onBrightnessChanged(self.value);
 }
 
-static BOOL CDGetBluetoothEnabled(void) {
-    id mgr = CDGetBluetoothManager();
-    if (!mgr) return NO;
-    @try {
-        SEL sel = NSSelectorFromString(@"powered");
-        if (![mgr respondsToSelector:sel]) sel = NSSelectorFromString(@"enabled");
-        if ([mgr respondsToSelector:sel]) {
-            typedef BOOL (*BoolIMP)(id, SEL);
-            return ((BoolIMP)objc_msgSend)(mgr, sel);
-        }
-    } @catch (NSException *ex) {}
-    return NO;
-}
-
-static void CDToggleBluetooth(void) {
-    id mgr = CDGetBluetoothManager();
-    if (!mgr) return;
-    @try {
-        BOOL next = !CDGetBluetoothEnabled();
-        typedef void (*SetBoolIMP)(id, SEL, BOOL);
-        SEL pSel = NSSelectorFromString(@"setPowered:");
-        if ([mgr respondsToSelector:pSel]) ((SetBoolIMP)objc_msgSend)(mgr, pSel, next);
-        SEL eSel = NSSelectorFromString(@"setEnabled:");
-        if ([mgr respondsToSelector:eSel]) ((SetBoolIMP)objc_msgSend)(mgr, eSel, next);
-    } @catch (NSException *ex) {}
-}
-
-// --- Flashlight ---
-static BOOL CDGetFlashlightEnabled(void) {
-    id fc = CDSharedInstanceOfClass(@"SBUIFlashlightController", @"sharedInstance");
-    if (fc) {
-        @try {
-            SEL sel = NSSelectorFromString(@"level");
-            if ([fc respondsToSelector:sel]) {
-                typedef NSUInteger (*UIntIMP)(id, SEL);
-                return ((UIntIMP)objc_msgSend)(fc, sel) > 0;
-            }
-        } @catch (NSException *ex) {}
-    }
-    AVCaptureDevice *dev = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
-    return dev.hasTorch && (dev.torchMode == AVCaptureTorchModeOn);
-}
-
-static void CDToggleFlashlight(void) {
-    BOOL next = !CDGetFlashlightEnabled();
-    id fc = CDSharedInstanceOfClass(@"SBUIFlashlightController", @"sharedInstance");
-    if (fc) {
-        @try {
-            SEL sel = NSSelectorFromString(@"setLevel:");
-            if ([fc respondsToSelector:sel]) {
-                typedef void (*SetUIntIMP)(id, SEL, NSUInteger);
-                ((SetUIntIMP)objc_msgSend)(fc, sel, next ? 3 : 0);
-                return;
-            }
-        } @catch (NSException *ex) {}
-    }
-    AVCaptureDevice *dev = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
-    if (dev.hasTorch) {
-        NSError *err = nil;
-        if ([dev lockForConfiguration:&err]) {
-            dev.torchMode = next ? AVCaptureTorchModeOn : AVCaptureTorchModeOff;
-            [dev unlockForConfiguration];
-        }
-    }
-}
-
-// --- Dark Mode ---
-static id CDCreateStyleModeObj(void) {
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        dlopen("/System/Library/PrivateFrameworks/UIKitServices.framework/UIKitServices", RTLD_LAZY);
-    });
-    Class cls = NSClassFromString(@"UISUserInterfaceStyleMode");
-    if (!cls) return nil;
-    @try {
-        SEL initSel = NSSelectorFromString(@"initWithDelegate:");
-        id obj = [cls alloc];
-        if ([obj respondsToSelector:initSel]) {
-            typedef id (*InitIMP)(id, SEL, id);
-            return ((InitIMP)objc_msgSend)(obj, initSel, nil);
-        }
-        return [obj init];
-    } @catch (NSException *ex) { return nil; }
-}
-
-static BOOL CDGetDarkModeEnabled(void) {
-    id obj = CDCreateStyleModeObj();
-    if (!obj) return (UITraitCollection.currentTraitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
-    @try {
-        SEL sel = NSSelectorFromString(@"modeValue");
-        if ([obj respondsToSelector:sel]) {
-            typedef NSInteger (*IntIMP)(id, SEL);
-            return ((IntIMP)objc_msgSend)(obj, sel) == 2;
-        }
-    } @catch (NSException *ex) {}
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    [self _updateWithTouch:touch];
     return YES;
 }
 
-static void CDToggleDarkMode(void) {
-    id obj = CDCreateStyleModeObj();
-    if (!obj) return;
-    @try {
-        BOOL cur = CDGetDarkModeEnabled();
-        SEL sel = NSSelectorFromString(@"setModeValue:");
-        if ([obj respondsToSelector:sel]) {
-            typedef void (*SetIntIMP)(id, SEL, NSInteger);
-            ((SetIntIMP)objc_msgSend)(obj, sel, cur ? 1 : 2);
-        }
-    } @catch (NSException *ex) {}
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    [self _updateWithTouch:touch];
+    return YES;
 }
 
-// --- Low Power Mode ---
-static BOOL CDGetLowPowerEnabled(void) {
-    return [[NSProcessInfo processInfo] isLowPowerModeEnabled];
-}
-
-static void CDToggleLowPower(void) {
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        dlopen("/System/Library/PrivateFrameworks/CoreDuet.framework/CoreDuet", RTLD_LAZY);
-    });
-    id saver = CDSharedInstanceOfClass(@"_CDBatterySaver", @"batterySaver");
-    if (!saver) return;
-    @try {
-        NSInteger nextMode = CDGetLowPowerEnabled() ? 0 : 1;
-        SEL sel = NSSelectorFromString(@"setPowerMode:error:");
-        if ([saver respondsToSelector:sel]) {
-            NSError *err = nil;
-            typedef BOOL (*SetPowerIMP)(id, SEL, NSInteger, NSError **);
-            ((SetPowerIMP)objc_msgSend)(saver, sel, nextMode, &err);
-        }
-    } @catch (NSException *ex) {}
-}
-
-// --- Airplane Mode ---
-static id CDCreateRadiosPrefs(void) {
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        dlopen("/System/Library/PrivateFrameworks/AppSupport.framework/AppSupport", RTLD_LAZY);
-    });
-    Class cls = NSClassFromString(@"RadiosPreferences");
-    return cls ? [[cls alloc] init] : nil;
-}
-
-static BOOL CDGetAirplaneEnabled(void) {
-    id rp = CDCreateRadiosPrefs();
-    if (!rp) return NO;
-    @try {
-        SEL sel = NSSelectorFromString(@"airplaneMode");
-        if ([rp respondsToSelector:sel]) {
-            typedef BOOL (*BoolIMP)(id, SEL);
-            return ((BoolIMP)objc_msgSend)(rp, sel);
-        }
-    } @catch (NSException *ex) {}
-    return NO;
-}
-
-static void CDToggleAirplane(void) {
-    id rp = CDCreateRadiosPrefs();
-    if (!rp) return;
-    @try {
-        BOOL next = !CDGetAirplaneEnabled();
-        SEL sel = NSSelectorFromString(@"setAirplaneMode:");
-        if ([rp respondsToSelector:sel]) {
-            typedef void (*SetBoolIMP)(id, SEL, BOOL);
-            ((SetBoolIMP)objc_msgSend)(rp, sel, next);
-        }
-    } @catch (NSException *ex) {}
-}
-
-// --- Rotation Lock ---
-static BOOL CDGetRotationLockEnabled(void) {
-    id mgr = CDSharedInstanceOfClass(@"SBOrientationLockManager", @"sharedInstance");
-    if (!mgr) return NO;
-    @try {
-        SEL sel = NSSelectorFromString(@"isUserLocked");
-        if ([mgr respondsToSelector:sel]) {
-            typedef BOOL (*BoolIMP)(id, SEL);
-            return ((BoolIMP)objc_msgSend)(mgr, sel);
-        }
-    } @catch (NSException *ex) {}
-    return NO;
-}
-
-static void CDToggleRotationLock(void) {
-    id mgr = CDSharedInstanceOfClass(@"SBOrientationLockManager", @"sharedInstance");
-    if (!mgr) return;
-    @try {
-        BOOL locked = CDGetRotationLockEnabled();
-        SEL sel = NSSelectorFromString(locked ? @"unlock" : @"lock");
-        if ([mgr respondsToSelector:sel]) {
-            typedef void (*VoidIMP)(id, SEL);
-            ((VoidIMP)objc_msgSend)(mgr, sel);
-        }
-    } @catch (NSException *ex) {}
-}
-
-// --- Night Shift ---
-static id CDCreateBlueLightClient(void) {
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_LAZY);
-    });
-    Class cls = NSClassFromString(@"CBBlueLightClient");
-    return cls ? [[cls alloc] init] : nil;
-}
-
-static BOOL CDGetNightShiftEnabled(void) {
-    id client = CDCreateBlueLightClient();
-    if (!client) return NO;
-    @try {
-        SEL sel = NSSelectorFromString(@"getBlueLightStatus:");
-        if ([client respondsToSelector:sel]) {
-            CDBlueLightStatusData st;
-            memset(&st, 0, sizeof(st));
-            typedef BOOL (*GetStatusIMP)(id, SEL, CDBlueLightStatusData *);
-            if (((GetStatusIMP)objc_msgSend)(client, sel, &st)) {
-                return st.enabled;
-            }
-        }
-    } @catch (NSException *ex) {}
-    return NO;
-}
-
-static void CDToggleNightShift(void) {
-    id client = CDCreateBlueLightClient();
-    if (!client) return;
-    @try {
-        BOOL next = !CDGetNightShiftEnabled();
-        SEL sel = NSSelectorFromString(@"setEnabled:");
-        if ([client respondsToSelector:sel]) {
-            typedef BOOL (*SetBoolIMP)(id, SEL, BOOL);
-            ((SetBoolIMP)objc_msgSend)(client, sel, next);
-        }
-    } @catch (NSException *ex) {}
-}
-
-static void CDOpenAppWithBundleID(NSString *bundleID) {
-    id ws = CDSharedInstanceOfClass(@"LSApplicationWorkspace", @"defaultWorkspace");
-    if (!ws || bundleID.length == 0) return;
-    @try {
-        SEL sel = NSSelectorFromString(@"openApplicationWithBundleID:");
-        if ([ws respondsToSelector:sel]) {
-            typedef BOOL (*OpenIMP)(id, SEL, NSString *);
-            ((OpenIMP)objc_msgSend)(ws, sel, bundleID);
-        }
-    } @catch (NSException *ex) {}
-}
+@end
 
 // ============================================================================
-// Material You Pixel Pill Tile Button
+// Android 16 Expressive Tile (Supports Split-Squircle Badge AND Full-Fill Pill + Long-Press!)
 // ============================================================================
 
-@interface CDPixelTileButton : UIControl
+@interface CDExpressiveTile : UIControl
+@property (nonatomic, assign) BOOL splitBadgeStyle; // Photo 4: left glowing squircle badge vs full accent fill
+@property (nonatomic, strong) UIView *iconBadgeView;
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UILabel *subtitleLabel;
-@property (nonatomic, assign) BOOL tileActive;
-@property (nonatomic, copy) NSString *iconOnName;
-@property (nonatomic, copy) NSString *iconOffName;
+@property (nonatomic, copy) NSString *iconOn;
+@property (nonatomic, copy) NSString *iconOff;
 @property (nonatomic, copy) void (^onTap)(void);
+@property (nonatomic, copy) void (^onLongPress)(void);
 - (void)applyActive:(BOOL)active
+              title:(NSString *)title
            subtitle:(NSString *)subtitle
         accentColor:(UIColor *)accent
       inactiveColor:(UIColor *)inactive;
 @end
 
-@implementation CDPixelTileButton
+@implementation CDExpressiveTile
 
-- (instancetype)initWithTitle:(NSString *)title iconOn:(NSString *)iconOn iconOff:(NSString *)iconOff {
+- (instancetype)initWithTitle:(NSString *)title
+                       iconOn:(NSString *)iconOn
+                      iconOff:(NSString *)iconOff
+              splitBadgeStyle:(BOOL)splitStyle {
     self = [super initWithFrame:CGRectZero];
     if (self) {
-        _iconOnName = [iconOn copy];
-        _iconOffName = [iconOff copy] ?: [iconOn copy];
+        _splitBadgeStyle = splitStyle;
+        _iconOn = [iconOn copy];
+        _iconOff = [iconOff copy] ?: [iconOn copy];
         self.translatesAutoresizingMaskIntoConstraints = NO;
-        self.layer.cornerRadius = 32.0;
+        self.layer.cornerRadius = 28.0;
         self.clipsToBounds = YES;
+
+        _iconBadgeView = [[UIView alloc] init];
+        _iconBadgeView.layer.cornerRadius = splitStyle ? 16.0 : 0.0;
+        _iconBadgeView.userInteractionEnabled = NO;
+        _iconBadgeView.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_iconBadgeView];
 
         _iconView = [[UIImageView alloc] init];
         _iconView.contentMode = UIViewContentModeScaleAspectFit;
-        _iconView.translatesAutoresizingMaskIntoConstraints = NO;
         _iconView.userInteractionEnabled = NO;
-        [self addSubview:_iconView];
+        _iconView.translatesAutoresizingMaskIntoConstraints = NO;
+        [_iconBadgeView addSubview:_iconView];
 
         _titleLabel = [[UILabel alloc] init];
         _titleLabel.text = title;
         _titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
-        _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
         _titleLabel.userInteractionEnabled = NO;
+        _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_titleLabel];
 
         _subtitleLabel = [[UILabel alloc] init];
-        _subtitleLabel.text = @"Выкл.";
         _subtitleLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightRegular];
-        _subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _subtitleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
         _subtitleLabel.userInteractionEnabled = NO;
+        _subtitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
         [self addSubview:_subtitleLabel];
 
+        CGFloat badgeSize = splitStyle ? 48.0 : 28.0;
+        CGFloat leadPad = splitStyle ? 9.0 : 14.0;
+
         [NSLayoutConstraint activateConstraints:@[
-            [self.heightAnchor constraintEqualToConstant:66.0],
+            [self.heightAnchor constraintEqualToConstant:64.0],
 
-            [_iconView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:16.0],
-            [_iconView.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [_iconView.widthAnchor constraintEqualToConstant:22.0],
-            [_iconView.heightAnchor constraintEqualToConstant:22.0],
+            [_iconBadgeView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:leadPad],
+            [_iconBadgeView.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [_iconBadgeView.widthAnchor constraintEqualToConstant:badgeSize],
+            [_iconBadgeView.heightAnchor constraintEqualToConstant:badgeSize],
 
-            [_titleLabel.leadingAnchor constraintEqualToAnchor:_iconView.trailingAnchor constant:12.0],
-            [_titleLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-14.0],
+            [_iconView.centerXAnchor constraintEqualToAnchor:_iconBadgeView.centerXAnchor],
+            [_iconView.centerYAnchor constraintEqualToAnchor:_iconBadgeView.centerYAnchor],
+            [_iconView.widthAnchor constraintEqualToConstant:21.0],
+            [_iconView.heightAnchor constraintEqualToConstant:21.0],
+
+            [_titleLabel.leadingAnchor constraintEqualToAnchor:_iconBadgeView.trailingAnchor constant:(splitStyle ? 10.0 : 10.0)],
+            [_titleLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12.0],
             [_titleLabel.bottomAnchor constraintEqualToAnchor:self.centerYAnchor constant:-1.0],
 
             [_subtitleLabel.leadingAnchor constraintEqualToAnchor:_titleLabel.leadingAnchor],
@@ -415,63 +207,172 @@ static void CDOpenAppWithBundleID(NSString *bundleID) {
             [_subtitleLabel.topAnchor constraintEqualToAnchor:self.centerYAnchor constant:1.0]
         ]];
 
-        [self addTarget:self action:@selector(_tapped) forControlEvents:UIControlEventTouchUpInside];
+        [self addTarget:self action:@selector(_handleTap) forControlEvents:UIControlEventTouchUpInside];
+
+        UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(_handleLongPress:)];
+        lp.minimumPressDuration = 0.34;
+        [self addGestureRecognizer:lp];
     }
     return self;
 }
 
 - (void)setHighlighted:(BOOL)highlighted {
     [super setHighlighted:highlighted];
-    [UIView animateWithDuration:0.12 animations:^{
+    [UIView animateWithDuration:0.16 delay:0 usingSpringWithDamping:0.75 initialSpringVelocity:0.6 options:0 animations:^{
         self.transform = highlighted ? CGAffineTransformMakeScale(0.95, 0.95) : CGAffineTransformIdentity;
+    } completion:nil];
+}
+
+- (void)_handleTap {
+    CDHapticImpact(UIImpactFeedbackStyleLight);
+    if (self.onTap) self.onTap();
+}
+
+- (void)_handleLongPress:(UILongPressGestureRecognizer *)gr {
+    if (gr.state == UIGestureRecognizerStateBegan) {
+        CDHapticImpact(UIImpactFeedbackStyleMedium);
+        if (self.onLongPress) {
+            self.onLongPress();
+        } else if (self.onTap) {
+            self.onTap();
+        }
+    }
+}
+
+- (void)applyActive:(BOOL)active
+              title:(NSString *)title
+           subtitle:(NSString *)subtitle
+        accentColor:(UIColor *)accent
+      inactiveColor:(UIColor *)inactive {
+    if (title.length > 0) self.titleLabel.text = title;
+    self.subtitleLabel.text = subtitle ?: (active ? @"Вкл." : @"Выкл.");
+
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:18.0 weight:UIImageSymbolWeightSemibold];
+    self.iconView.image = [UIImage systemImageNamed:(active ? self.iconOn : self.iconOff) withConfiguration:cfg];
+
+    UIColor *darkInk = [UIColor colorWithRed:0.20 green:0.13 blue:0.09 alpha:1.0];
+    UIColor *lightInk = [UIColor colorWithWhite:0.94 alpha:1.0];
+
+    [UIView animateWithDuration:0.24 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0.4 options:0 animations:^{
+        if (self.splitBadgeStyle) {
+            // Photo 4 split-badge look: dark pill container + glowing squircle left icon when ON (or subtle round icon when OFF)!
+            self.backgroundColor = inactive;
+            self.layer.cornerRadius = active ? 22.0 : 32.0;
+            self.iconBadgeView.backgroundColor = active ? accent : [UIColor colorWithWhite:1.0 alpha:0.08];
+            self.iconBadgeView.layer.cornerRadius = active ? 15.0 : 24.0;
+            self.iconView.tintColor = active ? darkInk : lightInk;
+            self.titleLabel.textColor = lightInk;
+            self.subtitleLabel.textColor = [lightInk colorWithAlphaComponent:0.68];
+        } else {
+            // Photo 4 full-fill expressive pill when ON!
+            self.backgroundColor = active ? accent : inactive;
+            self.layer.cornerRadius = active ? 20.0 : 32.0;
+            self.iconBadgeView.backgroundColor = [UIColor clearColor];
+            self.iconView.tintColor = active ? darkInk : lightInk;
+            self.titleLabel.textColor = active ? darkInk : lightInk;
+            self.subtitleLabel.textColor = active ? [darkInk colorWithAlphaComponent:0.75] : [lightInk colorWithAlphaComponent:0.65];
+        }
+    } completion:nil];
+}
+
+@end
+
+// ============================================================================
+// Expressive Circle-to-Squircle Icon Tile (Row of 4 below main pills — Photo 4!)
+// ============================================================================
+
+@interface CDExpressiveCircleTile : UIControl
+@property (nonatomic, strong) UIImageView *iconView;
+@property (nonatomic, copy) NSString *iconOn;
+@property (nonatomic, copy) NSString *iconOff;
+@property (nonatomic, copy) void (^onTap)(void);
+@property (nonatomic, copy) void (^onLongPress)(void);
+- (void)applyActive:(BOOL)active accentColor:(UIColor *)accent inactiveColor:(UIColor *)inactive;
+@end
+
+@implementation CDExpressiveCircleTile
+
+- (instancetype)initWithIconOn:(NSString *)iconOn iconOff:(NSString *)iconOff {
+    self = [super initWithFrame:CGRectZero];
+    if (self) {
+        _iconOn = [iconOn copy];
+        _iconOff = [iconOff copy] ?: [iconOn copy];
+        self.translatesAutoresizingMaskIntoConstraints = NO;
+        self.layer.cornerRadius = 29.0;
+        self.clipsToBounds = YES;
+
+        _iconView = [[UIImageView alloc] init];
+        _iconView.contentMode = UIViewContentModeScaleAspectFit;
+        _iconView.userInteractionEnabled = NO;
+        _iconView.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_iconView];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [self.heightAnchor constraintEqualToConstant:58.0],
+            [_iconView.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [_iconView.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [_iconView.widthAnchor constraintEqualToConstant:23.0],
+            [_iconView.heightAnchor constraintEqualToConstant:23.0]
+        ]];
+
+        [self addTarget:self action:@selector(_tapped) forControlEvents:UIControlEventTouchUpInside];
+        UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(_longPressed:)];
+        lp.minimumPressDuration = 0.34;
+        [self addGestureRecognizer:lp];
+    }
+    return self;
+}
+
+- (void)setHighlighted:(BOOL)highlighted {
+    [super setHighlighted:highlighted];
+    [UIView animateWithDuration:0.15 animations:^{
+        self.transform = highlighted ? CGAffineTransformMakeScale(0.92, 0.92) : CGAffineTransformIdentity;
     }];
 }
 
 - (void)_tapped {
+    CDHapticImpact(UIImpactFeedbackStyleLight);
     if (self.onTap) self.onTap();
 }
 
-- (void)applyActive:(BOOL)active
-           subtitle:(NSString *)subtitle
-        accentColor:(UIColor *)accent
-      inactiveColor:(UIColor *)inactive {
-    self.tileActive = active;
-    self.subtitleLabel.text = subtitle ?: (active ? @"Вкл." : @"Выкл.");
+- (void)_longPressed:(UILongPressGestureRecognizer *)gr {
+    if (gr.state == UIGestureRecognizerStateBegan) {
+        CDHapticImpact(UIImpactFeedbackStyleMedium);
+        if (self.onLongPress) self.onLongPress();
+    }
+}
 
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:18.0 weight:UIImageSymbolWeightMedium];
-    self.iconView.image = [UIImage systemImageNamed:(active ? self.iconOnName : self.iconOffName) withConfiguration:cfg];
+- (void)applyActive:(BOOL)active accentColor:(UIColor *)accent inactiveColor:(UIColor *)inactive {
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:19.0 weight:UIImageSymbolWeightSemibold];
+    self.iconView.image = [UIImage systemImageNamed:(active ? self.iconOn : self.iconOff) withConfiguration:cfg];
 
-    UIColor *darkInk = [UIColor colorWithRed:0.14 green:0.10 blue:0.11 alpha:1.0];
-    UIColor *lightInk = [UIColor colorWithWhite:0.93 alpha:1.0];
-
-    [UIView animateWithDuration:0.22 animations:^{
+    UIColor *darkInk = [UIColor colorWithRed:0.20 green:0.13 blue:0.09 alpha:1.0];
+    [UIView animateWithDuration:0.24 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0.5 options:0 animations:^{
         self.backgroundColor = active ? accent : inactive;
-        // Iconic Material You corner morph: full pill when OFF, softer squircle when ON!
-        self.layer.cornerRadius = active ? 22.0 : 33.0;
-        self.iconView.tintColor = active ? darkInk : lightInk;
-        self.titleLabel.textColor = active ? darkInk : lightInk;
-        self.subtitleLabel.textColor = active
-            ? [darkInk colorWithAlphaComponent:0.75]
-            : [lightInk colorWithAlphaComponent:0.65];
-    }];
+        self.layer.cornerRadius = active ? 18.0 : 29.0;
+        self.iconView.tintColor = active ? darkInk : [UIColor colorWithWhite:0.94 alpha:1.0];
+    } completion:nil];
 }
 
 @end
 
 // ============================================================================
-// Thick Material You Pill Brightness Bar (Touch-to-Drag!)
+// Android 16 Live Media Player Card (Photo 4!)
 // ============================================================================
 
-@interface CDPixelBrightnessBar : UIControl
-@property (nonatomic, assign) CGFloat value;
-@property (nonatomic, strong) UIView *fillView;
-@property (nonatomic, strong) UIImageView *sunIconView;
-@property (nonatomic, strong) NSLayoutConstraint *fillWidthConstraint;
-@property (nonatomic, copy) void (^onBrightnessChanged)(CGFloat value);
-- (void)applyAccentColor:(UIColor *)accent trackColor:(UIColor *)track;
+@interface CDExpressiveMediaCard : UIView
+@property (nonatomic, strong) UIImageView *artworkBgView;
+@property (nonatomic, strong) UIView *scrimView;
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UILabel *artistLabel;
+@property (nonatomic, strong) UIButton *playPauseBtn;
+@property (nonatomic, strong) UIButton *prevBtn;
+@property (nonatomic, strong) UIButton *nextBtn;
+@property (nonatomic, copy) void (^onControlTapped)(void);
+- (void)applyNowPlaying:(CDNowPlayingInfo *)info accentColor:(UIColor *)accent inactiveColor:(UIColor *)inactive;
 @end
 
-@implementation CDPixelBrightnessBar
+@implementation CDExpressiveMediaCard
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
@@ -479,105 +380,176 @@ static void CDOpenAppWithBundleID(NSString *bundleID) {
         self.translatesAutoresizingMaskIntoConstraints = NO;
         self.layer.cornerRadius = 24.0;
         self.clipsToBounds = YES;
+        [self.heightAnchor constraintEqualToConstant:118.0].active = YES;
 
-        _fillView = [[UIView alloc] init];
-        _fillView.layer.cornerRadius = 24.0;
-        _fillView.userInteractionEnabled = NO;
-        _fillView.translatesAutoresizingMaskIntoConstraints = NO;
-        [self addSubview:_fillView];
+        _artworkBgView = [[UIImageView alloc] init];
+        _artworkBgView.contentMode = UIViewContentModeScaleAspectFill;
+        _artworkBgView.clipsToBounds = YES;
+        _artworkBgView.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_artworkBgView];
 
-        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:18.0 weight:UIImageSymbolWeightSemibold];
-        _sunIconView = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"sun.max.fill" withConfiguration:cfg]];
-        _sunIconView.userInteractionEnabled = NO;
-        _sunIconView.translatesAutoresizingMaskIntoConstraints = NO;
-        [self addSubview:_sunIconView];
+        _scrimView = [[UIView alloc] init];
+        _scrimView.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.52];
+        _scrimView.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_scrimView];
 
-        _fillWidthConstraint = [_fillView.widthAnchor constraintEqualToConstant:120.0];
+        UIImageSymbolConfiguration *topCfg = [UIImageSymbolConfiguration configurationWithPointSize:14.0 weight:UIImageSymbolWeightSemibold];
+        UIImageView *musicBadge = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"music.note" withConfiguration:topCfg]];
+        musicBadge.tintColor = [UIColor colorWithWhite:0.92 alpha:0.9];
+        musicBadge.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:musicBadge];
+
+        _titleLabel = [[UILabel alloc] init];
+        _titleLabel.text = @"Нет воспроизведения";
+        _titleLabel.textColor = [UIColor whiteColor];
+        _titleLabel.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightSemibold];
+        _titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_titleLabel];
+
+        _artistLabel = [[UILabel alloc] init];
+        _artistLabel.text = @"Включите музыку на iPhone";
+        _artistLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.78];
+        _artistLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightRegular];
+        _artistLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_artistLabel];
+
+        _playPauseBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        _playPauseBtn.layer.cornerRadius = 20.0;
+        _playPauseBtn.translatesAutoresizingMaskIntoConstraints = NO;
+        [_playPauseBtn addTarget:self action:@selector(_playTapped) forControlEvents:UIControlEventTouchUpInside];
+        [self addSubview:_playPauseBtn];
+
+        UIImageSymbolConfiguration *skipCfg = [UIImageSymbolConfiguration configurationWithPointSize:15.0 weight:UIImageSymbolWeightSemibold];
+        _prevBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        [_prevBtn setImage:[UIImage systemImageNamed:@"backward.fill" withConfiguration:skipCfg] forState:UIControlStateNormal];
+        _prevBtn.tintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
+        _prevBtn.translatesAutoresizingMaskIntoConstraints = NO;
+        [_prevBtn addTarget:self action:@selector(_prevTapped) forControlEvents:UIControlEventTouchUpInside];
+        [self addSubview:_prevBtn];
+
+        _nextBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        [_nextBtn setImage:[UIImage systemImageNamed:@"forward.fill" withConfiguration:skipCfg] forState:UIControlStateNormal];
+        _nextBtn.tintColor = [[UIColor whiteColor] colorWithAlphaComponent:0.85];
+        _nextBtn.translatesAutoresizingMaskIntoConstraints = NO;
+        [_nextBtn addTarget:self action:@selector(_nextTapped) forControlEvents:UIControlEventTouchUpInside];
+        [self addSubview:_nextBtn];
+
         [NSLayoutConstraint activateConstraints:@[
-            [self.heightAnchor constraintEqualToConstant:48.0],
+            [_artworkBgView.topAnchor constraintEqualToAnchor:self.topAnchor],
+            [_artworkBgView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+            [_artworkBgView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [_artworkBgView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
 
-            [_fillView.topAnchor constraintEqualToAnchor:self.topAnchor],
-            [_fillView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-            [_fillView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-            _fillWidthConstraint,
+            [_scrimView.topAnchor constraintEqualToAnchor:self.topAnchor],
+            [_scrimView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+            [_scrimView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+            [_scrimView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
 
-            [_sunIconView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-16.0],
-            [_sunIconView.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [_sunIconView.widthAnchor constraintEqualToConstant:22.0],
-            [_sunIconView.heightAnchor constraintEqualToConstant:22.0]
+            [musicBadge.topAnchor constraintEqualToAnchor:self.topAnchor constant:14.0],
+            [musicBadge.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:16.0],
+
+            [_playPauseBtn.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-16.0],
+            [_playPauseBtn.centerYAnchor constraintEqualToAnchor:self.centerYAnchor constant:2.0],
+            [_playPauseBtn.widthAnchor constraintEqualToConstant:58.0],
+            [_playPauseBtn.heightAnchor constraintEqualToConstant:46.0],
+
+            [_titleLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:16.0],
+            [_titleLabel.trailingAnchor constraintEqualToAnchor:_playPauseBtn.leadingAnchor constant:-12.0],
+            [_titleLabel.centerYAnchor constraintEqualToAnchor:self.centerYAnchor constant:-8.0],
+
+            [_artistLabel.leadingAnchor constraintEqualToAnchor:_titleLabel.leadingAnchor],
+            [_artistLabel.trailingAnchor constraintEqualToAnchor:_titleLabel.trailingAnchor],
+            [_artistLabel.topAnchor constraintEqualToAnchor:_titleLabel.bottomAnchor constant:2.0],
+
+            [_prevBtn.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:14.0],
+            [_prevBtn.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-10.0],
+            [_prevBtn.widthAnchor constraintEqualToConstant:34.0],
+            [_prevBtn.heightAnchor constraintEqualToConstant:28.0],
+
+            [_nextBtn.leadingAnchor constraintEqualToAnchor:_prevBtn.trailingAnchor constant:10.0],
+            [_nextBtn.centerYAnchor constraintEqualToAnchor:_prevBtn.centerYAnchor],
+            [_nextBtn.widthAnchor constraintEqualToConstant:34.0],
+            [_nextBtn.heightAnchor constraintEqualToConstant:28.0]
         ]];
     }
     return self;
 }
 
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    [self _updateFillWidth];
+- (void)_playTapped {
+    CDHapticImpact(UIImpactFeedbackStyleLight);
+    [CDSystemBridge sendMediaTogglePlayPause];
+    if (self.onControlTapped) self.onControlTapped();
 }
 
-- (void)setValue:(CGFloat)value {
-    _value = MAX(0.02, MIN(1.0, value));
-    [self _updateFillWidth];
+- (void)_prevTapped {
+    CDHapticImpact(UIImpactFeedbackStyleLight);
+    [CDSystemBridge sendMediaPreviousTrack];
+    if (self.onControlTapped) self.onControlTapped();
 }
 
-- (void)_updateFillWidth {
-    CGFloat w = CGRectGetWidth(self.bounds);
-    if (w <= 1.0) return;
-    CGFloat minCap = 48.0;
-    self.fillWidthConstraint.constant = minCap + (w - minCap) * self.value;
+- (void)_nextTapped {
+    CDHapticImpact(UIImpactFeedbackStyleLight);
+    [CDSystemBridge sendMediaNextTrack];
+    if (self.onControlTapped) self.onControlTapped();
 }
 
-- (void)applyAccentColor:(UIColor *)accent trackColor:(UIColor *)track {
-    self.backgroundColor = track;
-    self.fillView.backgroundColor = accent;
-    self.sunIconView.tintColor = (self.value > 0.85)
-        ? [UIColor colorWithRed:0.18 green:0.12 blue:0.13 alpha:1.0]
-        : [UIColor colorWithWhite:0.85 alpha:0.9];
-}
+- (void)applyNowPlaying:(CDNowPlayingInfo *)info accentColor:(UIColor *)accent inactiveColor:(UIColor *)inactive {
+    self.backgroundColor = inactive;
+    self.artworkBgView.image = info.artwork;
+    self.scrimView.backgroundColor = info.artwork
+        ? [[UIColor blackColor] colorWithAlphaComponent:0.50]
+        : [UIColor clearColor];
 
-- (void)_handleTouch:(UITouch *)touch {
-    CGFloat x = [touch locationInView:self].x;
-    CGFloat w = MAX(1.0, CGRectGetWidth(self.bounds));
-    self.value = MAX(0.02, MIN(1.0, x / w));
-    if (self.onBrightnessChanged) self.onBrightnessChanged(self.value);
-}
+    self.titleLabel.text = (info.hasMedia && info.title.length > 0) ? info.title : @"Нет воспроизведения";
+    self.artistLabel.text = (info.hasMedia && info.artist.length > 0) ? info.artist : @"Включите музыку на iPhone";
 
-- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
-    [self _handleTouch:touch];
-    return YES;
-}
-
-- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
-    [self _handleTouch:touch];
-    return YES;
+    UIImageSymbolConfiguration *pCfg = [UIImageSymbolConfiguration configurationWithPointSize:18.0 weight:UIImageSymbolWeightBold];
+    NSString *sym = info.isPlaying ? @"pause.fill" : @"play.fill";
+    [self.playPauseBtn setImage:[UIImage systemImageNamed:sym withConfiguration:pCfg] forState:UIControlStateNormal];
+    self.playPauseBtn.backgroundColor = info.hasMedia ? [UIColor colorWithWhite:0.96 alpha:1.0] : accent;
+    self.playPauseBtn.tintColor = [UIColor colorWithRed:0.16 green:0.11 blue:0.09 alpha:1.0];
 }
 
 @end
 
 // ============================================================================
-// Main Pixel Material You Quick Settings Shade View
+// Main Android 16 Material 3 Expressive Shade View (Photo 4!)
 // ============================================================================
 
 @interface CDPixelShadeView ()
 @property (nonatomic, strong) UIView *dimBackdrop;
 @property (nonatomic, strong) UIView *shadeCard;
-@property (nonatomic, strong) UIVisualEffectView *glassBlurView;
+@property (nonatomic, strong) UIVisualEffectView *blurView;
+@property (nonatomic, strong) UIStackView *rootStack;
+
 @property (nonatomic, strong) UILabel *timeLabel;
+@property (nonatomic, strong) UILabel *carrierLabel;
 @property (nonatomic, strong) UILabel *dateLabel;
-@property (nonatomic, strong) UILabel *batteryLabel;
-@property (nonatomic, strong) CDPixelBrightnessBar *brightnessBar;
+@property (nonatomic, strong) UILabel *statusIconsLabel;
+@property (nonatomic, strong) UILabel *batteryPillLabel;
 
-@property (nonatomic, strong) CDPixelTileButton *wifiTile;
-@property (nonatomic, strong) CDPixelTileButton *btTile;
-@property (nonatomic, strong) CDPixelTileButton *torchTile;
-@property (nonatomic, strong) CDPixelTileButton *darkTile;
-@property (nonatomic, strong) CDPixelTileButton *lpmTile;
-@property (nonatomic, strong) CDPixelTileButton *airplaneTile;
-@property (nonatomic, strong) CDPixelTileButton *rotTile;
-@property (nonatomic, strong) CDPixelTileButton *nightTile;
+@property (nonatomic, strong) CDExpressiveBrightnessBar *brightnessBar;
 
-@property (nonatomic, strong) UIStackView *quickCircleRow;
-@property (nonatomic, strong) NSArray<UIButton *> *quickCircleButtons;
+@property (nonatomic, strong) CDExpressiveTile *wifiTile;
+@property (nonatomic, strong) CDExpressiveTile *btTile;
+@property (nonatomic, strong) CDExpressiveTile *cellTile;
+@property (nonatomic, strong) CDExpressiveTile *darkTile;
+@property (nonatomic, strong) CDExpressiveTile *modesTile;
+@property (nonatomic, strong) CDExpressiveTile *nightTile;
+
+@property (nonatomic, strong) CDExpressiveCircleTile *airplaneCircle;
+@property (nonatomic, strong) CDExpressiveCircleTile *rotCircle;
+@property (nonatomic, strong) CDExpressiveCircleTile *torchCircle;
+@property (nonatomic, strong) CDExpressiveCircleTile *lpmCircle;
+
+@property (nonatomic, strong) CDExpressiveMediaCard *mediaCard;
+@property (nonatomic, strong) UIView *footerInfoPill;
+@property (nonatomic, strong) UIButton *settingsCircleBtn;
+@property (nonatomic, strong) UIButton *powerCircleBtn;
+
+@property (nonatomic, weak) CDShadeDialogOverlay *activeDialog;
+@property (nonatomic, strong) NSArray<UIView *> *cascadeRows;
+@property (nonatomic, assign) BOOL isDismissing;
 
 @property (nonatomic, strong) NSDateFormatter *timeFmt;
 @property (nonatomic, strong) NSDateFormatter *dateFmt;
@@ -608,76 +580,102 @@ static void CDOpenAppWithBundleID(NSString *bundleID) {
 }
 
 - (void)_buildLayout {
-    // Dimmed tap-to-dismiss backdrop
     self.dimBackdrop = [[UIView alloc] init];
-    self.dimBackdrop.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.48];
+    self.dimBackdrop.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.50];
     self.dimBackdrop.translatesAutoresizingMaskIntoConstraints = NO;
-    UITapGestureRecognizer *bgTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_requestDismiss)];
+    UITapGestureRecognizer *bgTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismissAnimated)];
     [self.dimBackdrop addGestureRecognizer:bgTap];
     [self addSubview:self.dimBackdrop];
 
-    // Main floating rounded dark shade card
     self.shadeCard = [[UIView alloc] init];
-    self.shadeCard.layer.cornerRadius = 30.0;
+    self.shadeCard.layer.cornerRadius = 32.0;
     self.shadeCard.layer.maskedCorners = kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     self.shadeCard.clipsToBounds = YES;
     self.shadeCard.translatesAutoresizingMaskIntoConstraints = NO;
     [self addSubview:self.shadeCard];
 
-    UISwipeGestureRecognizer *swipeUp = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(_requestDismiss)];
-    swipeUp.direction = UISwipeGestureRecognizerDirectionUp;
-    [self.shadeCard addGestureRecognizer:swipeUp];
+    // Interactive pan-up gesture to drag & flick dismiss smoothly!
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(_handlePanGesture:)];
+    [self.shadeCard addGestureRecognizer:pan];
 
-    self.glassBlurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
-    self.glassBlurView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.glassBlurView.hidden = YES;
-    [self.shadeCard addSubview:self.glassBlurView];
+    self.blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+    self.blurView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.shadeCard addSubview:self.blurView];
 
-    UIStackView *rootStack = [[UIStackView alloc] init];
-    rootStack.axis = UILayoutConstraintAxisVertical;
-    rootStack.spacing = 14.0;
-    rootStack.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.shadeCard addSubview:rootStack];
+    self.rootStack = [[UIStackView alloc] init];
+    self.rootStack.axis = UILayoutConstraintAxisVertical;
+    self.rootStack.spacing = 12.0;
+    self.rootStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.shadeCard addSubview:self.rootStack];
 
-    // --- Header: Time + Date on left, Battery on right ---
+    NSMutableArray<UIView *> *rows = [NSMutableArray array];
+
+    // === 1. Two-Line Expressive Header (Photo 4!) ===
     UIView *header = [[UIView alloc] init];
     header.translatesAutoresizingMaskIntoConstraints = NO;
 
     self.timeLabel = [[UILabel alloc] init];
     self.timeLabel.textColor = [UIColor whiteColor];
-    self.timeLabel.font = [UIFont systemFontOfSize:34.0 weight:UIFontWeightLight];
+    self.timeLabel.font = [UIFont systemFontOfSize:26.0 weight:UIFontWeightBold];
     self.timeLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [header addSubview:self.timeLabel];
 
+    self.carrierLabel = [[UILabel alloc] init];
+    self.carrierLabel.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
+    self.carrierLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
+    self.carrierLabel.textAlignment = NSTextAlignmentRight;
+    self.carrierLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [header addSubview:self.carrierLabel];
+
     self.dateLabel = [[UILabel alloc] init];
-    self.dateLabel.textColor = [UIColor colorWithWhite:0.78 alpha:1.0];
+    self.dateLabel.textColor = [UIColor colorWithWhite:0.86 alpha:1.0];
     self.dateLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
     self.dateLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [header addSubview:self.dateLabel];
 
-    self.batteryLabel = [[UILabel alloc] init];
-    self.batteryLabel.textColor = [UIColor colorWithWhite:0.86 alpha:1.0];
-    self.batteryLabel.font = [UIFont monospacedDigitSystemFontOfSize:13.5 weight:UIFontWeightSemibold];
-    self.batteryLabel.textAlignment = NSTextAlignmentRight;
-    self.batteryLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    [header addSubview:self.batteryLabel];
+    self.batteryPillLabel = [[UILabel alloc] init];
+    self.batteryPillLabel.backgroundColor = [UIColor colorWithWhite:0.92 alpha:1.0];
+    self.batteryPillLabel.textColor = [UIColor colorWithRed:0.14 green:0.10 blue:0.08 alpha:1.0];
+    self.batteryPillLabel.font = [UIFont monospacedDigitSystemFontOfSize:11.0 weight:UIFontWeightBold];
+    self.batteryPillLabel.textAlignment = NSTextAlignmentCenter;
+    self.batteryPillLabel.layer.cornerRadius = 5.0;
+    self.batteryPillLabel.clipsToBounds = YES;
+    self.batteryPillLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [header addSubview:self.batteryPillLabel];
+
+    self.statusIconsLabel = [[UILabel alloc] init];
+    self.statusIconsLabel.textColor = [UIColor colorWithWhite:0.88 alpha:1.0];
+    self.statusIconsLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    self.statusIconsLabel.textAlignment = NSTextAlignmentRight;
+    self.statusIconsLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [header addSubview:self.statusIconsLabel];
 
     [NSLayoutConstraint activateConstraints:@[
         [self.timeLabel.topAnchor constraintEqualToAnchor:header.topAnchor],
         [self.timeLabel.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
-        [self.dateLabel.topAnchor constraintEqualToAnchor:self.timeLabel.bottomAnchor constant:2.0],
+        [self.carrierLabel.centerYAnchor constraintEqualToAnchor:self.timeLabel.centerYAnchor],
+        [self.carrierLabel.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+
+        [self.dateLabel.topAnchor constraintEqualToAnchor:self.timeLabel.bottomAnchor constant:6.0],
         [self.dateLabel.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
         [self.dateLabel.bottomAnchor constraintEqualToAnchor:header.bottomAnchor],
-        [self.batteryLabel.centerYAnchor constraintEqualToAnchor:self.dateLabel.centerYAnchor],
-        [self.batteryLabel.trailingAnchor constraintEqualToAnchor:header.trailingAnchor]
-    ]];
-    [rootStack addArrangedSubview:header];
 
-    // --- Thick Pill Brightness Slider ---
-    self.brightnessBar = [[CDPixelBrightnessBar alloc] init];
+        [self.batteryPillLabel.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+        [self.batteryPillLabel.centerYAnchor constraintEqualToAnchor:self.dateLabel.centerYAnchor],
+        [self.batteryPillLabel.widthAnchor constraintGreaterThanOrEqualToConstant:30.0],
+        [self.batteryPillLabel.heightAnchor constraintEqualToConstant:17.0],
+
+        [self.statusIconsLabel.trailingAnchor constraintEqualToAnchor:self.batteryPillLabel.leadingAnchor constant:-6.0],
+        [self.statusIconsLabel.centerYAnchor constraintEqualToAnchor:self.dateLabel.centerYAnchor]
+    ]];
+    [self.rootStack addArrangedSubview:header];
+    [rows addObject:header];
+
+    // === 2. Android 16 Expressive Brightness Slider ===
+    self.brightnessBar = [[CDExpressiveBrightnessBar alloc] init];
     __weak typeof(self) weakSelf = self;
     self.brightnessBar.onBrightnessChanged = ^(CGFloat val) {
-        CDSetSystemBrightness(val);
+        [CDSystemBridge setSystemBrightness:val];
         __strong typeof(weakSelf) s = weakSelf;
         if (s) {
             CDPrefs *p = [CDPrefs sharedPrefs];
@@ -685,87 +683,155 @@ static void CDOpenAppWithBundleID(NSString *bundleID) {
             [s.brightnessBar applyAccentColor:accent trackColor:[p resolvedShadeInactiveTileColor]];
         }
     };
-    [rootStack addArrangedSubview:self.brightnessBar];
+    [self.rootStack addArrangedSubview:self.brightnessBar];
+    [rows addObject:self.brightnessBar];
 
-    // --- 4x2 Grid of Functional Pixel Pill Tiles ---
-    self.wifiTile = [[CDPixelTileButton alloc] initWithTitle:@"Wi-Fi" iconOn:@"wifi" iconOff:@"wifi.slash"];
-    self.btTile = [[CDPixelTileButton alloc] initWithTitle:@"Bluetooth" iconOn:@"dot.radiowaves.left.and.right" iconOff:@"dot.radiowaves.left.and.right"];
-    self.torchTile = [[CDPixelTileButton alloc] initWithTitle:@"Фонарик" iconOn:@"flashlight.on.fill" iconOff:@"flashlight.off.fill"];
-    self.darkTile = [[CDPixelTileButton alloc] initWithTitle:@"Тёмная тема" iconOn:@"circle.lefthalf.filled" iconOff:@"circle.lefthalf.filled"];
-    self.lpmTile = [[CDPixelTileButton alloc] initWithTitle:@"Энергосб." iconOn:@"bolt.fill" iconOff:@"battery.75"];
-    self.airplaneTile = [[CDPixelTileButton alloc] initWithTitle:@"Авиарежим" iconOn:@"airplane" iconOff:@"airplane"];
-    self.rotTile = [[CDPixelTileButton alloc] initWithTitle:@"Ориентация" iconOn:@"lock.rotation" iconOff:@"lock.open.rotation"];
-    self.nightTile = [[CDPixelTileButton alloc] initWithTitle:@"Ночной свет" iconOn:@"moon.stars.fill" iconOff:@"moon"];
+    // === 3. 3x2 Expressive Tiles (Split-Badge + Full-Fill, with Long-Press Material 3 Sheets!) ===
+    self.wifiTile  = [[CDExpressiveTile alloc] initWithTitle:@"Wi-Fi" iconOn:@"wifi" iconOff:@"wifi.slash" splitBadgeStyle:YES];
+    self.btTile    = [[CDExpressiveTile alloc] initWithTitle:@"Bluetooth" iconOn:@"dot.radiowaves.left.and.right" iconOff:@"dot.radiowaves.left.and.right" splitBadgeStyle:YES];
+    self.cellTile  = [[CDExpressiveTile alloc] initWithTitle:@"Мобильный интернет" iconOn:@"arrow.up.arrow.down" iconOff:@"arrow.up.arrow.down" splitBadgeStyle:YES];
+    self.darkTile  = [[CDExpressiveTile alloc] initWithTitle:@"Тёмная тема" iconOn:@"circle.lefthalf.filled" iconOff:@"circle.lefthalf.filled" splitBadgeStyle:NO];
+    self.modesTile = [[CDExpressiveTile alloc] initWithTitle:@"Режимы" iconOn:@"minus.circle.fill" iconOff:@"minus.circle" splitBadgeStyle:YES];
+    self.nightTile = [[CDExpressiveTile alloc] initWithTitle:@"Ночной свет" iconOn:@"moon.stars.fill" iconOff:@"moon" splitBadgeStyle:NO];
 
-    self.wifiTile.onTap = ^{ CDToggleWiFi(); [weakSelf _delayedRefresh]; };
-    self.btTile.onTap = ^{ CDToggleBluetooth(); [weakSelf _delayedRefresh]; };
-    self.torchTile.onTap = ^{ CDToggleFlashlight(); [weakSelf _delayedRefresh]; };
-    self.darkTile.onTap = ^{ CDToggleDarkMode(); [weakSelf _delayedRefresh]; };
-    self.lpmTile.onTap = ^{ CDToggleLowPower(); [weakSelf _delayedRefresh]; };
-    self.airplaneTile.onTap = ^{ CDToggleAirplane(); [weakSelf _delayedRefresh]; };
-    self.rotTile.onTap = ^{ CDToggleRotationLock(); [weakSelf _delayedRefresh]; };
-    self.nightTile.onTap = ^{ CDToggleNightShift(); [weakSelf _delayedRefresh]; };
+    // Tap = instant toggle; Long-Press = Material 3 Expressive Floating Dialog!
+    self.wifiTile.onTap       = ^{ [CDSystemBridge setWiFiEnabled:![CDSystemBridge isWiFiEnabled:NULL]]; [weakSelf _delayedRefresh]; };
+    self.wifiTile.onLongPress = ^{ [weakSelf _presentDialog:CDShadeDialogTypeInternet]; };
 
-    NSArray *rows = @[
+    self.btTile.onTap         = ^{ [CDSystemBridge setBluetoothEnabled:![CDSystemBridge isBluetoothEnabled]]; [weakSelf _delayedRefresh]; };
+    self.btTile.onLongPress   = ^{ [weakSelf _presentDialog:CDShadeDialogTypeBluetooth]; };
+
+    self.cellTile.onTap       = ^{ [CDSystemBridge setCellularDataEnabled:![CDSystemBridge isCellularDataEnabled]]; [weakSelf _delayedRefresh]; };
+    self.cellTile.onLongPress = ^{ [weakSelf _presentDialog:CDShadeDialogTypeInternet]; };
+
+    self.darkTile.onTap       = ^{ [CDSystemBridge setDarkModeEnabled:![CDSystemBridge isDarkModeEnabled]]; [weakSelf _delayedRefresh]; };
+    self.darkTile.onLongPress = ^{ [weakSelf _presentDialog:CDShadeDialogTypeModes]; };
+
+    self.modesTile.onTap       = ^{ [weakSelf _presentDialog:CDShadeDialogTypeModes]; };
+    self.modesTile.onLongPress = ^{ [weakSelf _presentDialog:CDShadeDialogTypeModes]; };
+
+    self.nightTile.onTap       = ^{ [CDSystemBridge setNightShiftEnabled:![CDSystemBridge isNightShiftEnabled]]; [weakSelf _delayedRefresh]; };
+    self.nightTile.onLongPress = ^{ [weakSelf _presentDialog:CDShadeDialogTypeModes]; };
+
+    NSArray *tileRows = @[
         @[ self.wifiTile, self.btTile ],
-        @[ self.torchTile, self.darkTile ],
-        @[ self.lpmTile, self.airplaneTile ],
-        @[ self.rotTile, self.nightTile ]
+        @[ self.cellTile, self.darkTile ],
+        @[ self.modesTile, self.nightTile ]
     ];
-    for (NSArray<UIView *> *pair in rows) {
-        UIStackView *rowStack = [[UIStackView alloc] initWithArrangedSubviews:pair];
-        rowStack.axis = UILayoutConstraintAxisHorizontal;
-        rowStack.distribution = UIStackViewDistributionFillEqually;
-        rowStack.spacing = 10.0;
-        [rootStack addArrangedSubview:rowStack];
+    for (NSArray<UIView *> *pair in tileRows) {
+        UIStackView *r = [[UIStackView alloc] initWithArrangedSubviews:pair];
+        r.axis = UILayoutConstraintAxisHorizontal;
+        r.distribution = UIStackViewDistributionFillEqually;
+        r.spacing = 10.0;
+        [self.rootStack addArrangedSubview:r];
+        [rows addObject:r];
     }
 
-    // --- Compact Circular Quick-Launch Row (Photo 2 style!) ---
-    self.quickCircleRow = [[UIStackView alloc] init];
-    self.quickCircleRow.axis = UILayoutConstraintAxisHorizontal;
-    self.quickCircleRow.distribution = UIStackViewDistributionEqualSpacing;
-    self.quickCircleRow.alignment = UIStackViewAlignmentCenter;
+    // === 4. Expressive 4-Circle Icon Row (Photo 4!) ===
+    self.airplaneCircle = [[CDExpressiveCircleTile alloc] initWithIconOn:@"airplane" iconOff:@"airplane"];
+    self.rotCircle      = [[CDExpressiveCircleTile alloc] initWithIconOn:@"lock.rotation" iconOff:@"arrow.triangle.2.circlepath"];
+    self.torchCircle    = [[CDExpressiveCircleTile alloc] initWithIconOn:@"flashlight.on.fill" iconOff:@"flashlight.off.fill"];
+    self.lpmCircle      = [[CDExpressiveCircleTile alloc] initWithIconOn:@"bolt.fill" iconOff:@"battery.75"];
 
-    NSArray<NSDictionary *> *quickItems = @[
-        @{ @"icon": @"camera.fill", @"bundle": @"com.apple.camera" },
-        @{ @"icon": @"plus.forwardslash.minus", @"bundle": @"com.apple.calculator" },
-        @{ @"icon": @"timer", @"bundle": @"com.apple.mobiletimer" },
-        @{ @"icon": @"gearshape.fill", @"bundle": @"com.apple.Preferences" }
-    ];
-    NSMutableArray<UIButton *> *cBtns = [NSMutableArray array];
-    for (NSUInteger i = 0; i < quickItems.count; i++) {
-        UIButton *cb = [UIButton buttonWithType:UIButtonTypeCustom];
-        cb.tag = (NSInteger)i;
-        cb.layer.cornerRadius = 26.0;
-        cb.translatesAutoresizingMaskIntoConstraints = NO;
-        [cb.widthAnchor constraintEqualToConstant:52.0].active = YES;
-        [cb.heightAnchor constraintEqualToConstant:52.0].active = YES;
-        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:19.0 weight:UIImageSymbolWeightMedium];
-        [cb setImage:[UIImage systemImageNamed:quickItems[i][@"icon"] withConfiguration:cfg] forState:UIControlStateNormal];
-        cb.tintColor = [UIColor colorWithWhite:0.92 alpha:1.0];
-        [cb addTarget:self action:@selector(_quickCircleTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [self.quickCircleRow addArrangedSubview:cb];
-        [cBtns addObject:cb];
-    }
-    self.quickCircleButtons = cBtns;
-    [rootStack addArrangedSubview:self.quickCircleRow];
+    self.airplaneCircle.onTap    = ^{ [CDSystemBridge setAirplaneModeEnabled:![CDSystemBridge isAirplaneModeEnabled]]; [weakSelf _delayedRefresh]; };
+    self.rotCircle.onTap         = ^{ [CDSystemBridge setRotationLockEnabled:![CDSystemBridge isRotationLockEnabled]]; [weakSelf _delayedRefresh]; };
+    self.torchCircle.onTap       = ^{ [CDSystemBridge setFlashlightLevel:([CDSystemBridge flashlightLevel] > 0 ? 0 : 3)]; [weakSelf _delayedRefresh]; };
+    self.torchCircle.onLongPress = ^{ [weakSelf _presentDialog:CDShadeDialogTypeFlashlight]; };
+    self.lpmCircle.onTap         = ^{ [CDSystemBridge setLowPowerEnabled:![CDSystemBridge isLowPowerEnabled]]; [weakSelf _delayedRefresh]; };
+    self.lpmCircle.onLongPress   = ^{ [weakSelf _presentDialog:CDShadeDialogTypeModes]; };
 
-    // Grabber pill at bottom of shade
-    UIView *grabberWrap = [[UIView alloc] init];
-    grabberWrap.translatesAutoresizingMaskIntoConstraints = NO;
-    UIView *grabber = [[UIView alloc] init];
-    grabber.backgroundColor = [UIColor colorWithWhite:0.42 alpha:1.0];
-    grabber.layer.cornerRadius = 2.0;
-    grabber.translatesAutoresizingMaskIntoConstraints = NO;
-    [grabberWrap addSubview:grabber];
-    [NSLayoutConstraint activateConstraints:@[
-        [grabberWrap.heightAnchor constraintEqualToConstant:10.0],
-        [grabber.centerXAnchor constraintEqualToAnchor:grabberWrap.centerXAnchor],
-        [grabber.centerYAnchor constraintEqualToAnchor:grabberWrap.centerYAnchor],
-        [grabber.widthAnchor constraintEqualToConstant:40.0],
-        [grabber.heightAnchor constraintEqualToConstant:4.0]
+    UIStackView *circleRow = [[UIStackView alloc] initWithArrangedSubviews:@[
+        self.airplaneCircle, self.rotCircle, self.torchCircle, self.lpmCircle
     ]];
-    [rootStack addArrangedSubview:grabberWrap];
+    circleRow.axis = UILayoutConstraintAxisHorizontal;
+    circleRow.distribution = UIStackViewDistributionFillEqually;
+    circleRow.spacing = 10.0;
+    [self.rootStack addArrangedSubview:circleRow];
+    [rows addObject:circleRow];
+
+    // === 5. Subtle Meta Line (ChronoDepth 0.5  • •  ⊞) ===
+    UIView *metaRow = [[UIView alloc] init];
+    metaRow.translatesAutoresizingMaskIntoConstraints = NO;
+    [metaRow.heightAnchor constraintEqualToConstant:18.0].active = YES;
+
+    UILabel *verLbl = [[UILabel alloc] init];
+    verLbl.text = @"ChronoDepth 0.5 • Удерживайте плитку";
+    verLbl.textColor = [UIColor colorWithWhite:0.55 alpha:1.0];
+    verLbl.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
+    verLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    [metaRow addSubview:verLbl];
+    [NSLayoutConstraint activateConstraints:@[
+        [verLbl.leadingAnchor constraintEqualToAnchor:metaRow.leadingAnchor constant:4.0],
+        [verLbl.centerYAnchor constraintEqualToAnchor:metaRow.centerYAnchor]
+    ]];
+    [self.rootStack addArrangedSubview:metaRow];
+    [rows addObject:metaRow];
+
+    // === 6. Live Media Player Card (Photo 4!) ===
+    self.mediaCard = [[CDExpressiveMediaCard alloc] init];
+    self.mediaCard.onControlTapped = ^{ [weakSelf _delayedRefresh]; };
+    [self.rootStack addArrangedSubview:self.mediaCard];
+    [rows addObject:self.mediaCard];
+
+    // === 7. Bottom Utility Bar (Info Pill + Settings Circle + Glowing Power Circle — Photo 4!) ===
+    UIView *footer = [[UIView alloc] init];
+    footer.translatesAutoresizingMaskIntoConstraints = NO;
+    [footer.heightAnchor constraintEqualToConstant:44.0].active = YES;
+
+    self.footerInfoPill = [[UIView alloc] init];
+    self.footerInfoPill.layer.cornerRadius = 21.0;
+    self.footerInfoPill.translatesAutoresizingMaskIntoConstraints = NO;
+    UITapGestureRecognizer *infoTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_openSettingsApp)];
+    [self.footerInfoPill addGestureRecognizer:infoTap];
+    [footer addSubview:self.footerInfoPill];
+
+    UILabel *infoLbl = [[UILabel alloc] init];
+    infoLbl.text = @"ⓘ   Настройки ChronoDepth   ›";
+    infoLbl.textColor = [UIColor colorWithWhite:0.88 alpha:1.0];
+    infoLbl.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    infoLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.footerInfoPill addSubview:infoLbl];
+
+    UIImageSymbolConfiguration *fCfg = [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightSemibold];
+    self.settingsCircleBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.settingsCircleBtn setImage:[UIImage systemImageNamed:@"gearshape.fill" withConfiguration:fCfg] forState:UIControlStateNormal];
+    self.settingsCircleBtn.tintColor = [UIColor colorWithWhite:0.90 alpha:1.0];
+    self.settingsCircleBtn.layer.cornerRadius = 21.0;
+    self.settingsCircleBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.settingsCircleBtn addTarget:self action:@selector(_openSettingsApp) forControlEvents:UIControlEventTouchUpInside];
+    [footer addSubview:self.settingsCircleBtn];
+
+    self.powerCircleBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.powerCircleBtn setImage:[UIImage systemImageNamed:@"power" withConfiguration:fCfg] forState:UIControlStateNormal];
+    self.powerCircleBtn.layer.cornerRadius = 21.0;
+    self.powerCircleBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.powerCircleBtn addTarget:self action:@selector(_openPowerDialog) forControlEvents:UIControlEventTouchUpInside];
+    [footer addSubview:self.powerCircleBtn];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [self.footerInfoPill.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor],
+        [self.footerInfoPill.centerYAnchor constraintEqualToAnchor:footer.centerYAnchor],
+        [self.footerInfoPill.heightAnchor constraintEqualToConstant:42.0],
+        [self.footerInfoPill.trailingAnchor constraintLessThanOrEqualToAnchor:self.settingsCircleBtn.leadingAnchor constant:-10.0],
+
+        [infoLbl.leadingAnchor constraintEqualToAnchor:self.footerInfoPill.leadingAnchor constant:14.0],
+        [infoLbl.trailingAnchor constraintEqualToAnchor:self.footerInfoPill.trailingAnchor constant:-14.0],
+        [infoLbl.centerYAnchor constraintEqualToAnchor:self.footerInfoPill.centerYAnchor],
+
+        [self.powerCircleBtn.trailingAnchor constraintEqualToAnchor:footer.trailingAnchor],
+        [self.powerCircleBtn.centerYAnchor constraintEqualToAnchor:footer.centerYAnchor],
+        [self.powerCircleBtn.widthAnchor constraintEqualToConstant:42.0],
+        [self.powerCircleBtn.heightAnchor constraintEqualToConstant:42.0],
+
+        [self.settingsCircleBtn.trailingAnchor constraintEqualToAnchor:self.powerCircleBtn.leadingAnchor constant:-10.0],
+        [self.settingsCircleBtn.centerYAnchor constraintEqualToAnchor:footer.centerYAnchor],
+        [self.settingsCircleBtn.widthAnchor constraintEqualToConstant:42.0],
+        [self.settingsCircleBtn.heightAnchor constraintEqualToConstant:42.0]
+    ]];
+    [self.rootStack addArrangedSubview:footer];
+    [rows addObject:footer];
+
+    self.cascadeRows = [rows copy];
 
     [NSLayoutConstraint activateConstraints:@[
         [self.dimBackdrop.topAnchor constraintEqualToAnchor:self.topAnchor],
@@ -777,41 +843,153 @@ static void CDOpenAppWithBundleID(NSString *bundleID) {
         [self.shadeCard.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [self.shadeCard.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
 
-        [self.glassBlurView.topAnchor constraintEqualToAnchor:self.shadeCard.topAnchor],
-        [self.glassBlurView.leadingAnchor constraintEqualToAnchor:self.shadeCard.leadingAnchor],
-        [self.glassBlurView.trailingAnchor constraintEqualToAnchor:self.shadeCard.trailingAnchor],
-        [self.glassBlurView.bottomAnchor constraintEqualToAnchor:self.shadeCard.bottomAnchor],
+        [self.blurView.topAnchor constraintEqualToAnchor:self.shadeCard.topAnchor],
+        [self.blurView.leadingAnchor constraintEqualToAnchor:self.shadeCard.leadingAnchor],
+        [self.blurView.trailingAnchor constraintEqualToAnchor:self.shadeCard.trailingAnchor],
+        [self.blurView.bottomAnchor constraintEqualToAnchor:self.shadeCard.bottomAnchor],
 
-        [rootStack.topAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.topAnchor constant:10.0],
-        [rootStack.leadingAnchor constraintEqualToAnchor:self.shadeCard.leadingAnchor constant:16.0],
-        [rootStack.trailingAnchor constraintEqualToAnchor:self.shadeCard.trailingAnchor constant:-16.0],
-        [rootStack.bottomAnchor constraintEqualToAnchor:self.shadeCard.bottomAnchor constant:-14.0]
+        [self.rootStack.topAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.topAnchor constant:8.0],
+        [self.rootStack.leadingAnchor constraintEqualToAnchor:self.shadeCard.leadingAnchor constant:14.0],
+        [self.rootStack.trailingAnchor constraintEqualToAnchor:self.shadeCard.trailingAnchor constant:-14.0],
+        [self.rootStack.bottomAnchor constraintEqualToAnchor:self.shadeCard.bottomAnchor constant:-16.0]
     ]];
 }
 
-- (void)_quickCircleTapped:(UIButton *)btn {
-    NSArray<NSString *> *bundles = @[
-        @"com.apple.camera",
-        @"com.apple.calculator",
-        @"com.apple.mobiletimer",
-        @"com.apple.Preferences"
-    ];
-    if (btn.tag >= 0 && btn.tag < (NSInteger)bundles.count) {
-        [self _requestDismiss];
-        NSString *bid = bundles[(NSUInteger)btn.tag];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            CDOpenAppWithBundleID(bid);
+#pragma mark - Long-Press Floating Dialogs
+
+- (void)_presentDialog:(CDShadeDialogType)type {
+    if (self.activeDialog) {
+        [self.activeDialog dismissAnimated];
+    }
+
+    CDPrefs *prefs = [CDPrefs sharedPrefs];
+    UIColor *adaptive = [CDWallpaperAnalyzer sharedAnalyzer].latestResult.adaptiveAccentColor;
+    UIColor *accent = [prefs resolvedShadeAccentWithAdaptiveAccent:adaptive];
+    BOOL isWarm = (prefs.shadeTheme == CDShadeThemePeach || prefs.shadeTheme == CDShadeThemeSand);
+
+    CDShadeDialogOverlay *dlg = [CDShadeDialogOverlay presentDialogOfType:type
+                                                                   inView:self
+                                                              accentColor:accent
+                                                               isWarmTone:isWarm];
+    __weak typeof(self) weakSelf = self;
+    dlg.onStateChanged = ^{
+        [weakSelf refreshState];
+    };
+    dlg.onOpenSettingsURL = ^(NSString *urlStr) {
+        [weakSelf dismissAnimated];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.24 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [CDSystemBridge openSystemURLString:urlStr];
         });
+    };
+    self.activeDialog = dlg;
+}
+
+- (void)_openSettingsApp {
+    CDHapticImpact(UIImpactFeedbackStyleLight);
+    [self dismissAnimated];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.24 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [CDSystemBridge openAppWithBundleID:@"com.apple.Preferences"];
+    });
+}
+
+- (void)_openPowerDialog {
+    CDHapticImpact(UIImpactFeedbackStyleMedium);
+    [self _presentDialog:CDShadeDialogTypePower];
+}
+
+#pragma mark - Animations (Expressive Cascade Open + Interactive Pan + Spring Dismiss)
+
+- (void)playOpenAnimation {
+    self.isDismissing = NO;
+    [self refreshState];
+
+    self.dimBackdrop.alpha = 0.0;
+    self.shadeCard.alpha = 0.0;
+    self.shadeCard.transform = CGAffineTransformConcat(
+        CGAffineTransformMakeScale(0.96, 0.96),
+        CGAffineTransformMakeTranslation(0.0, -48.0)
+    );
+
+    [UIView animateWithDuration:0.38
+                          delay:0.0
+         usingSpringWithDamping:0.84
+          initialSpringVelocity:0.65
+                        options:UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        self.dimBackdrop.alpha = 1.0;
+        self.shadeCard.alpha = 1.0;
+        self.shadeCard.transform = CGAffineTransformIdentity;
+    } completion:nil];
+
+    // Staggered Expressive cascade for each section
+    for (NSUInteger i = 0; i < self.cascadeRows.count; i++) {
+        UIView *row = self.cascadeRows[i];
+        row.alpha = 0.0;
+        row.transform = CGAffineTransformMakeTranslation(0.0, -14.0);
+        [UIView animateWithDuration:0.40
+                              delay:0.025 * (double)i
+             usingSpringWithDamping:0.82
+              initialSpringVelocity:0.55
+                            options:UIViewAnimationOptionAllowUserInteraction
+                         animations:^{
+            row.alpha = 1.0;
+            row.transform = CGAffineTransformIdentity;
+        } completion:nil];
     }
 }
 
-- (void)_requestDismiss {
-    if (self.onRequestDismiss) self.onRequestDismiss();
+- (void)dismissAnimated {
+    if (self.isDismissing) return;
+    self.isDismissing = YES;
+
+    if (self.activeDialog) {
+        [self.activeDialog dismissAnimated];
+    }
+
+    [UIView animateWithDuration:0.22
+                          delay:0.0
+                        options:UIViewAnimationOptionCurveEaseIn
+                     animations:^{
+        self.dimBackdrop.alpha = 0.0;
+        self.shadeCard.alpha = 0.0;
+        self.shadeCard.transform = CGAffineTransformMakeTranslation(0.0, -90.0);
+    } completion:^(BOOL finished) {
+        self.shadeCard.transform = CGAffineTransformIdentity;
+        self.shadeCard.alpha = 1.0;
+        self.dimBackdrop.alpha = 1.0;
+        self.isDismissing = NO;
+        if (self.onRequestDismiss) self.onRequestDismiss();
+    }];
 }
+
+- (void)_handlePanGesture:(UIPanGestureRecognizer *)pan {
+    if (self.activeDialog) return;
+    CGPoint trans = [pan translationInView:self];
+    CGPoint vel = [pan velocityInView:self];
+
+    if (pan.state == UIGestureRecognizerStateChanged) {
+        CGFloat dy = MIN(18.0, trans.y); // Allow upward drag freely, slight rubberband down
+        if (dy > 0) dy *= 0.25;
+        self.shadeCard.transform = CGAffineTransformMakeTranslation(0.0, dy);
+        CGFloat progress = MAX(0.0, MIN(1.0, -dy / 160.0));
+        self.dimBackdrop.alpha = 1.0 - progress * 0.7;
+    } else if (pan.state == UIGestureRecognizerStateEnded || pan.state == UIGestureRecognizerStateCancelled) {
+        if (trans.y < -75.0 || vel.y < -550.0) {
+            [self dismissAnimated];
+        } else {
+            [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.82 initialSpringVelocity:0.5 options:0 animations:^{
+                self.shadeCard.transform = CGAffineTransformIdentity;
+                self.dimBackdrop.alpha = 1.0;
+            } completion:nil];
+        }
+    }
+}
+
+#pragma mark - State Refresh
 
 - (void)_delayedRefresh {
     [self refreshState];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.30 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [self refreshState];
     });
 }
@@ -821,22 +999,31 @@ static void CDOpenAppWithBundleID(NSString *bundleID) {
     UIColor *adaptive = [CDWallpaperAnalyzer sharedAnalyzer].latestResult.adaptiveAccentColor;
     UIColor *accent = [prefs resolvedShadeAccentWithAdaptiveAccent:adaptive];
     UIColor *inactive = [prefs resolvedShadeInactiveTileColor];
+    BOOL isWarm = (prefs.shadeTheme == CDShadeThemePeach || prefs.shadeTheme == CDShadeThemeSand);
 
-    // Backdrop style
+    // Backdrop look (matching Photo 4's warm translucent espresso dark surface!)
     if (prefs.shadeBackdrop == CDShadeBackdropGlass) {
-        self.glassBlurView.hidden = NO;
-        self.shadeCard.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.45];
+        self.blurView.hidden = NO;
+        self.shadeCard.backgroundColor = isWarm
+            ? [UIColor colorWithRed:0.12 green:0.08 blue:0.06 alpha:0.68]
+            : [UIColor colorWithRed:0.07 green:0.08 blue:0.11 alpha:0.68];
     } else if (prefs.shadeBackdrop == CDShadeBackdropGraphite) {
-        self.glassBlurView.hidden = YES;
-        self.shadeCard.backgroundColor = [UIColor colorWithRed:0.08 green:0.085 blue:0.10 alpha:1.0];
+        self.blurView.hidden = YES;
+        self.shadeCard.backgroundColor = isWarm
+            ? [UIColor colorWithRed:0.11 green:0.08 blue:0.06 alpha:0.97]
+            : [UIColor colorWithRed:0.09 green:0.095 blue:0.12 alpha:0.97];
     } else {
-        self.glassBlurView.hidden = YES;
-        self.shadeCard.backgroundColor = [UIColor colorWithRed:0.02 green:0.02 blue:0.025 alpha:1.0];
+        self.blurView.hidden = YES;
+        self.shadeCard.backgroundColor = isWarm
+            ? [UIColor colorWithRed:0.07 green:0.05 blue:0.04 alpha:0.98]
+            : [UIColor colorWithRed:0.03 green:0.03 blue:0.04 alpha:0.98];
     }
 
-    // Live clock, date, battery
+    // Header live time, carrier, date, battery pill
     NSDate *now = [NSDate date];
     self.timeLabel.text = [self.timeFmt stringFromDate:now];
+    self.carrierLabel.text = [CDSystemBridge carrierDisplayName];
+
     NSString *dStr = [self.dateFmt stringFromDate:now];
     if (dStr.length > 0) {
         dStr = [NSString stringWithFormat:@"%@%@", [[dStr substringToIndex:1] uppercaseString], [dStr substringFromIndex:1]];
@@ -847,43 +1034,83 @@ static void CDOpenAppWithBundleID(NSString *bundleID) {
     int pct = (batt >= 0.0f) ? (int)llroundf(batt * 100.0f) : 100;
     BOOL charging = ([UIDevice currentDevice].batteryState == UIDeviceBatteryStateCharging ||
                      [UIDevice currentDevice].batteryState == UIDeviceBatteryStateFull);
-    self.batteryLabel.text = charging ? [NSString stringWithFormat:@"⚡ %d%%", pct] : [NSString stringWithFormat:@"🔋 %d%%", pct];
+    self.batteryPillLabel.text = charging ? [NSString stringWithFormat:@"⚡%d", pct] : [NSString stringWithFormat:@"%d", pct];
 
     // Brightness bar
     self.brightnessBar.value = [UIScreen mainScreen].brightness;
     [self.brightnessBar applyAccentColor:accent trackColor:inactive];
 
-    // Live system toggle states
+    // 3x2 Expressive Tiles
     NSString *ssid = nil;
-    BOOL wifiOn = CDGetWiFiEnabled(&ssid);
-    [self.wifiTile applyActive:wifiOn subtitle:(wifiOn ? (ssid.length ? ssid : @"Вкл.") : @"Выкл.") accentColor:accent inactiveColor:inactive];
+    BOOL wifiOn = [CDSystemBridge isWiFiEnabled:&ssid];
+    [self.wifiTile applyActive:wifiOn
+                         title:@"Wi-Fi"
+                      subtitle:(wifiOn ? (ssid.length ? ssid : @"Вкл.") : @"Выкл.")
+                   accentColor:accent
+                 inactiveColor:inactive];
 
-    BOOL btOn = CDGetBluetoothEnabled();
-    [self.btTile applyActive:btOn subtitle:(btOn ? @"Вкл." : @"Выкл.") accentColor:accent inactiveColor:inactive];
+    BOOL btOn = [CDSystemBridge isBluetoothEnabled];
+    NSString *btDev = btOn ? [CDSystemBridge connectedBluetoothDeviceName] : nil;
+    [self.btTile applyActive:btOn
+                       title:(btDev.length ? btDev : @"Bluetooth")
+                    subtitle:(btOn ? (btDev.length ? @"Подключено" : @"Вкл.") : @"Выкл.")
+                 accentColor:accent
+               inactiveColor:inactive];
 
-    BOOL torchOn = CDGetFlashlightEnabled();
-    [self.torchTile applyActive:torchOn subtitle:(torchOn ? @"Вкл." : @"Выкл.") accentColor:accent inactiveColor:inactive];
+    BOOL cellOn = [CDSystemBridge isCellularDataEnabled];
+    NSString *carrier = [CDSystemBridge carrierDisplayName];
+    [self.cellTile applyActive:cellOn
+                         title:@"Мобильный интернет"
+                      subtitle:(cellOn ? [NSString stringWithFormat:@"%@, LTE", carrier] : @"Отключено")
+                   accentColor:accent
+                 inactiveColor:inactive];
 
-    BOOL darkOn = CDGetDarkModeEnabled();
-    [self.darkTile applyActive:darkOn subtitle:(darkOn ? @"Тёмная" : @"Светлая") accentColor:accent inactiveColor:inactive];
+    BOOL darkOn = [CDSystemBridge isDarkModeEnabled];
+    [self.darkTile applyActive:darkOn
+                         title:@"Тёмная тема"
+                      subtitle:(darkOn ? @"Включена" : @"Светлая")
+                   accentColor:accent
+                 inactiveColor:inactive];
 
-    BOOL lpmOn = CDGetLowPowerEnabled();
-    [self.lpmTile applyActive:lpmOn subtitle:(lpmOn ? @"Вкл." : @"Выкл.") accentColor:accent inactiveColor:inactive];
+    BOOL dndOn = [CDSystemBridge isDoNotDisturbEnabled];
+    [self.modesTile applyActive:dndOn
+                          title:@"Режимы"
+                       subtitle:(dndOn ? @"Не беспокоить" : @"Отключено")
+                    accentColor:accent
+                  inactiveColor:inactive];
 
-    BOOL airOn = CDGetAirplaneEnabled();
-    [self.airplaneTile applyActive:airOn subtitle:(airOn ? @"Вкл." : @"Выкл.") accentColor:accent inactiveColor:inactive];
+    BOOL nightOn = [CDSystemBridge isNightShiftEnabled];
+    [self.nightTile applyActive:nightOn
+                          title:@"Ночной свет"
+                       subtitle:(nightOn ? @"Включён" : @"Выкл.")
+                    accentColor:accent
+                  inactiveColor:inactive];
 
-    BOOL rotOn = CDGetRotationLockEnabled();
-    [self.rotTile applyActive:rotOn subtitle:(rotOn ? @"Заблок." : @"Авто") accentColor:accent inactiveColor:inactive];
+    self.statusIconsLabel.text = [NSString stringWithFormat:@"%@%@",
+                                  btOn ? @"∗ " : @"",
+                                  wifiOn ? @"Wi-Fi" : (cellOn ? @"LTE" : @"")];
 
-    BOOL nightOn = CDGetNightShiftEnabled();
-    [self.nightTile applyActive:nightOn subtitle:(nightOn ? @"Вкл." : @"Выкл.") accentColor:accent inactiveColor:inactive];
+    // 4-Circle Icon Row
+    [self.airplaneCircle applyActive:[CDSystemBridge isAirplaneModeEnabled] accentColor:accent inactiveColor:inactive];
+    [self.rotCircle applyActive:[CDSystemBridge isRotationLockEnabled] accentColor:accent inactiveColor:inactive];
+    [self.torchCircle applyActive:([CDSystemBridge flashlightLevel] > 0) accentColor:accent inactiveColor:inactive];
+    [self.lpmCircle applyActive:[CDSystemBridge isLowPowerEnabled] accentColor:accent inactiveColor:inactive];
 
-    // Quick circular row
-    self.quickCircleRow.hidden = !prefs.shadeShowQuickRow;
-    for (UIButton *cb in self.quickCircleButtons) {
-        cb.backgroundColor = inactive;
-    }
+    // Footer styling
+    self.footerInfoPill.backgroundColor = inactive;
+    self.settingsCircleBtn.backgroundColor = inactive;
+    self.powerCircleBtn.backgroundColor = accent;
+    self.powerCircleBtn.tintColor = [UIColor colorWithRed:0.20 green:0.13 blue:0.09 alpha:1.0];
+
+    // Live Media Player Card (async via MediaRemote)
+    self.mediaCard.hidden = !prefs.shadeShowQuickRow;
+    __weak typeof(self) weakSelf = self;
+    [CDSystemBridge fetchNowPlayingWithCompletion:^(CDNowPlayingInfo *info) {
+        __strong typeof(weakSelf) s = weakSelf;
+        if (s) {
+            [s.mediaCard applyNowPlaying:info accentColor:accent inactiveColor:inactive];
+        }
+    }];
 }
 
 @end

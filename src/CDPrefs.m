@@ -256,15 +256,15 @@ static void CDDarwinPrefsChangedCallback(CFNotificationCenterRef center,
             return adaptiveColor ?: [UIColor colorWithRed:0.98 green:0.85 blue:0.85 alpha:1.0];
         case CDShadeThemePeach:
         default:
-            return [UIColor colorWithRed:0.98 green:0.85 blue:0.84 alpha:1.0]; // Soft Peach Photo 1
+            return [UIColor colorWithRed:0.96 green:0.76 blue:0.62 alpha:1.0]; // Warm Apricot Peach (Android 16 Photo 4)
     }
 }
 
 - (UIColor *)resolvedShadeInactiveTileColor {
-    if (self.shadeTheme == CDShadeThemePeach) {
-        return [UIColor colorWithRed:0.17 green:0.14 blue:0.14 alpha:1.0]; // Warm dark cocoa tile (Photo 1)
+    if (self.shadeTheme == CDShadeThemePeach || self.shadeTheme == CDShadeThemeSand) {
+        return [UIColor colorWithRed:0.15 green:0.11 blue:0.095 alpha:1.0]; // Warm Espresso tile (Photo 4)
     }
-    return [UIColor colorWithRed:0.16 green:0.17 blue:0.20 alpha:1.0]; // Cool dark slate tile (Photo 2)
+    return [UIColor colorWithRed:0.15 green:0.16 blue:0.19 alpha:1.0]; // Cool dark slate tile
 }
 
 @end

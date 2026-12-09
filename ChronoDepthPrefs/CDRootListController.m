@@ -1107,7 +1107,7 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     [stack addArrangedSubview:self.shadeBackdropControl];
 
     UISwitch *quickSw = nil;
-    [stack addArrangedSubview:[self _makeSwitchRowWithTitle:@"Нижний ряд круглых кнопок"
+    [stack addArrangedSubview:[self _makeSwitchRowWithTitle:@"Показывать медиаплеер в шторке"
                                                   outSwitch:&quickSw
                                                      action:@selector(_shadeQuickRowChanged:)]];
     self.shadeQuickRowSwitch = quickSw;

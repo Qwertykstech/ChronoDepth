@@ -606,6 +606,14 @@ static BOOL CDShouldHideLockNotifList(void) {
     CDInitRegistries();
     [gControlCenterVCs addObject:self];
     [self cd_applyPixelShade];
+
+    CDPrefs *prefs = [CDPrefs sharedPrefs];
+    if (prefs.enabled && prefs.pixelControlCenterEnabled) {
+        CDPixelShadeView *shade = objc_getAssociatedObject(self, kCDPixelShadeKey);
+        if (shade && !shade.hidden) {
+            [shade playOpenAnimation];
+        }
+    }
 }
 
 - (void)viewDidLayoutSubviews {
