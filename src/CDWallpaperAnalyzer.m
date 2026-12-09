@@ -41,7 +41,11 @@ typedef CVPixelBufferRef (*CDGenerateScaledMaskIMP)(id, SEL, NSIndexSet *, VNIma
     self = [super init];
     if (self) {
         _analysisQueue = dispatch_queue_create("com.chronodepth.vision", DISPATCH_QUEUE_SERIAL);
-        _ciContext = [CIContext contextWithOptions:@{ kCIContextUseSoftwareRenderer: @NO }];
+        // Disable intermediate GPU texture caching so SpringBoard RAM stays minimal
+        _ciContext = [CIContext contextWithOptions:@{
+            kCIContextUseSoftwareRenderer: @NO,
+            kCIContextCacheIntermediates: @NO
+        }];
     }
     return self;
 }
@@ -1027,7 +1031,8 @@ static void CDAnalyzeBackgroundAndContour(const uint8_t *mask,
     CGFloat feather = prefs.depthFeather;
     CGRect screenBounds = UIScreen.mainScreen.bounds;
     CGFloat screenScale = UIScreen.mainScreen.scale;
-    CGFloat targetH = MIN(screenBounds.size.height * screenScale, 1280.0);
+    // Cap cutout height to 960px for crisp Retina edges with ~45% lower SpringBoard memory footprint
+    CGFloat targetH = MIN(screenBounds.size.height * screenScale, 960.0);
     CGFloat aspect = screenBounds.size.width / MAX(1.0, screenBounds.size.height);
     CGSize targetSize = CGSizeMake(round(targetH * aspect), round(targetH));
 

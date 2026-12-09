@@ -683,17 +683,17 @@
 
 - (void)_openWiFiSettings {
     [self dismissAnimated];
-    if (self.onOpenSettingsURL) self.onOpenSettingsURL(@"App-Prefs:WIFI");
+    if (self.onOpenSettingsURL) self.onOpenSettingsURL(@"App-Prefs:root=WIFI");
 }
 
 - (void)_openBTSettings {
     [self dismissAnimated];
-    if (self.onOpenSettingsURL) self.onOpenSettingsURL(@"App-Prefs:Bluetooth");
+    if (self.onOpenSettingsURL) self.onOpenSettingsURL(@"App-Prefs:root=Bluetooth");
 }
 
 - (void)_openFocusSettings {
     [self dismissAnimated];
-    if (self.onOpenSettingsURL) self.onOpenSettingsURL(@"App-Prefs:DO_NOT_DISTURB");
+    if (self.onOpenSettingsURL) self.onOpenSettingsURL(@"App-Prefs:root=DO_NOT_DISTURB");
 }
 
 #pragma mark - Expressive Spring Present / Dismiss

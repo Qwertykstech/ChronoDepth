@@ -516,7 +516,7 @@ static void CDHapticImpact(UIImpactFeedbackStyle style) {
 // Main Android 16 Material 3 Expressive Shade View (Photo 4!)
 // ============================================================================
 
-@interface CDPixelShadeView ()
+@interface CDPixelShadeView () <UIGestureRecognizerDelegate>
 @property (nonatomic, strong) UIView *dimBackdrop;
 @property (nonatomic, strong) UIView *shadeCard;
 @property (nonatomic, strong) UIVisualEffectView *blurView;
@@ -594,8 +594,9 @@ static void CDHapticImpact(UIImpactFeedbackStyle style) {
     self.shadeCard.translatesAutoresizingMaskIntoConstraints = NO;
     [self addSubview:self.shadeCard];
 
-    // Interactive pan-up gesture to drag & flick dismiss smoothly!
+    // Interactive pan-up gesture to drag & flick dismiss smoothly (never steals touches from brightness slider!)
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(_handlePanGesture:)];
+    pan.delegate = self;
     [self.shadeCard addGestureRecognizer:pan];
 
     self.blurView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
@@ -755,7 +756,7 @@ static void CDHapticImpact(UIImpactFeedbackStyle style) {
     [metaRow.heightAnchor constraintEqualToConstant:18.0].active = YES;
 
     UILabel *verLbl = [[UILabel alloc] init];
-    verLbl.text = @"ChronoDepth 0.5 • Удерживайте плитку";
+    verLbl.text = @"ChronoDepth 0.6 • Удерживайте плитку";
     verLbl.textColor = [UIColor colorWithWhite:0.55 alpha:1.0];
     verLbl.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
     verLbl.translatesAutoresizingMaskIntoConstraints = NO;
@@ -781,7 +782,7 @@ static void CDHapticImpact(UIImpactFeedbackStyle style) {
     self.footerInfoPill = [[UIView alloc] init];
     self.footerInfoPill.layer.cornerRadius = 21.0;
     self.footerInfoPill.translatesAutoresizingMaskIntoConstraints = NO;
-    UITapGestureRecognizer *infoTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_openSettingsApp)];
+    UITapGestureRecognizer *infoTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(_openChronoDepthSettings)];
     [self.footerInfoPill addGestureRecognizer:infoTap];
     [footer addSubview:self.footerInfoPill];
 
@@ -884,10 +885,18 @@ static void CDHapticImpact(UIImpactFeedbackStyle style) {
     self.activeDialog = dlg;
 }
 
+- (void)_openChronoDepthSettings {
+    CDHapticImpact(UIImpactFeedbackStyleLight);
+    [self dismissAnimated];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.28 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [CDSystemBridge openSystemURLString:@"App-Prefs:root=ChronoDepth"];
+    });
+}
+
 - (void)_openSettingsApp {
     CDHapticImpact(UIImpactFeedbackStyleLight);
     [self dismissAnimated];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.24 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.28 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [CDSystemBridge openAppWithBundleID:@"com.apple.Preferences"];
     });
 }
@@ -897,10 +906,34 @@ static void CDHapticImpact(UIImpactFeedbackStyle style) {
     [self _presentDialog:CDShadeDialogTypePower];
 }
 
-#pragma mark - Animations (Expressive Cascade Open + Interactive Pan + Spring Dismiss)
+#pragma mark - Gesture Delegate (Protect Brightness Slider & Horizontal Drags!)
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    UIView *v = touch.view;
+    while (v && v != self.shadeCard) {
+        if (v == self.brightnessBar || [v isKindOfClass:[UISlider class]]) {
+            return NO;
+        }
+        v = v.superview;
+    }
+    return YES;
+}
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+    if ([gestureRecognizer isKindOfClass:[UIPanGestureRecognizer class]]) {
+        UIPanGestureRecognizer *pan = (UIPanGestureRecognizer *)gestureRecognizer;
+        CGPoint vel = [pan velocityInView:self.shadeCard];
+        // Only begin dismiss pan on vertical gestures (never hijack horizontal swipes)
+        return fabs(vel.y) > fabs(vel.x) * 1.15;
+    }
+    return YES;
+}
+
+#pragma mark - Animations (Expressive Cascade Open + Reverse-Cascade Close + Interactive Pan)
 
 - (void)playOpenAnimation {
     self.isDismissing = NO;
+    [UIDevice currentDevice].batteryMonitoringEnabled = YES;
     [self refreshState];
 
     self.dimBackdrop.alpha = 0.0;
@@ -910,9 +943,9 @@ static void CDHapticImpact(UIImpactFeedbackStyle style) {
         CGAffineTransformMakeTranslation(0.0, -48.0)
     );
 
-    [UIView animateWithDuration:0.38
+    [UIView animateWithDuration:0.36
                           delay:0.0
-         usingSpringWithDamping:0.84
+         usingSpringWithDamping:0.85
           initialSpringVelocity:0.65
                         options:UIViewAnimationOptionAllowUserInteraction
                      animations:^{
@@ -921,14 +954,13 @@ static void CDHapticImpact(UIImpactFeedbackStyle style) {
         self.shadeCard.transform = CGAffineTransformIdentity;
     } completion:nil];
 
-    // Staggered Expressive cascade for each section
     for (NSUInteger i = 0; i < self.cascadeRows.count; i++) {
         UIView *row = self.cascadeRows[i];
         row.alpha = 0.0;
         row.transform = CGAffineTransformMakeTranslation(0.0, -14.0);
-        [UIView animateWithDuration:0.40
-                              delay:0.025 * (double)i
-             usingSpringWithDamping:0.82
+        [UIView animateWithDuration:0.38
+                              delay:0.022 * (double)i
+             usingSpringWithDamping:0.84
               initialSpringVelocity:0.55
                             options:UIViewAnimationOptionAllowUserInteraction
                          animations:^{
@@ -946,20 +978,67 @@ static void CDHapticImpact(UIImpactFeedbackStyle style) {
         [self.activeDialog dismissAnimated];
     }
 
-    [UIView animateWithDuration:0.22
+    // Reverse cascade: bottom rows tuck upward first, followed by the whole shade gliding smoothly up!
+    NSUInteger count = self.cascadeRows.count;
+    for (NSUInteger i = 0; i < count; i++) {
+        UIView *row = self.cascadeRows[count - 1 - i];
+        [UIView animateWithDuration:0.20
+                              delay:0.015 * (double)i
+                            options:UIViewAnimationOptionCurveEaseIn
+                         animations:^{
+            row.alpha = 0.0;
+            row.transform = CGAffineTransformMakeTranslation(0.0, -18.0);
+        } completion:nil];
+    }
+
+    CGFloat slideUp = MAX(220.0, CGRectGetHeight(self.shadeCard.bounds) * 0.42);
+    [UIView animateWithDuration:0.27
+                          delay:0.02
+                        options:UIViewAnimationOptionCurveEaseInOut
+                     animations:^{
+        self.dimBackdrop.alpha = 0.0;
+        self.shadeCard.alpha = 0.0;
+        self.shadeCard.transform = CGAffineTransformConcat(
+            CGAffineTransformMakeScale(0.95, 0.95),
+            CGAffineTransformMakeTranslation(0.0, -slideUp)
+        );
+    } completion:^(BOOL finished) {
+        if (self.onRequestDismiss) self.onRequestDismiss(NO);
+        [self resetAfterDismiss];
+    }];
+}
+
+- (void)playQuickCloseAnimation {
+    if (self.isDismissing) return;
+    self.isDismissing = YES;
+
+    if (self.activeDialog) {
+        [self.activeDialog dismissAnimated];
+    }
+
+    [UIView animateWithDuration:0.20
                           delay:0.0
                         options:UIViewAnimationOptionCurveEaseIn
                      animations:^{
         self.dimBackdrop.alpha = 0.0;
         self.shadeCard.alpha = 0.0;
-        self.shadeCard.transform = CGAffineTransformMakeTranslation(0.0, -90.0);
-    } completion:^(BOOL finished) {
-        self.shadeCard.transform = CGAffineTransformIdentity;
-        self.shadeCard.alpha = 1.0;
-        self.dimBackdrop.alpha = 1.0;
-        self.isDismissing = NO;
-        if (self.onRequestDismiss) self.onRequestDismiss();
-    }];
+        self.shadeCard.transform = CGAffineTransformConcat(
+            CGAffineTransformMakeScale(0.95, 0.95),
+            CGAffineTransformMakeTranslation(0.0, -120.0)
+        );
+    } completion:nil];
+}
+
+- (void)resetAfterDismiss {
+    self.isDismissing = NO;
+    self.dimBackdrop.alpha = 1.0;
+    self.shadeCard.alpha = 1.0;
+    self.shadeCard.transform = CGAffineTransformIdentity;
+    for (UIView *row in self.cascadeRows) {
+        row.alpha = 1.0;
+        row.transform = CGAffineTransformIdentity;
+    }
+    [UIDevice currentDevice].batteryMonitoringEnabled = NO;
 }
 
 - (void)_handlePanGesture:(UIPanGestureRecognizer *)pan {

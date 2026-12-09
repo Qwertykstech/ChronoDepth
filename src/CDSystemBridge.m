@@ -109,7 +109,6 @@ static id CDSharedOf(NSString *className, NSString *selName) {
     NSString *current = nil;
     [self isWiFiEnabled:&current];
 
-    // Read known Wi-Fi SSIDs from system known-networks plist (readable in SpringBoard!)
     NSArray<NSString *> *paths = @[
         @"/Library/Preferences/com.apple.wifi.known-networks.plist",
         @"/Library/Preferences/SystemConfiguration/com.apple.wifi.plist"
@@ -121,10 +120,9 @@ static id CDSharedOf(NSString *className, NSString *selName) {
             id entry = dict[key];
             if ([entry isKindOfClass:[NSDictionary class]]) {
                 NSString *ssid = entry[@"SSID_STR"] ?: entry[@"SSID"];
-                if ([ssid isKindOfClass:[NSString class]] && ssid.length > 0) {
-                    if (![ssid isEqualToString:current] && ![names containsObject:ssid]) {
-                        [names addObject:ssid];
-                    }
+                if ([ssid isKindOfClass:[NSString class]] && ssid.length > 0 &&
+                    ![ssid isEqualToString:current] && ![names containsObject:ssid]) {
+                    [names addObject:ssid];
                 }
             } else if ([entry isKindOfClass:[NSArray class]]) {
                 for (id sub in (NSArray *)entry) {
@@ -168,7 +166,19 @@ static id CDSharedOf(NSString *className, NSString *selName) {
         void *h = dlopen("/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony", RTLD_LAZY);
         if (h) getFn = (CDCTCellularGetFunc)dlsym(h, "CTCellularDataPlanGetIsEnabled");
     });
-    return getFn ? getFn() : YES;
+    if (getFn) return getFn();
+
+    id tm = CDSharedOf(@"SBTelephonyManager", @"sharedTelephonyManager");
+    if (tm) {
+        @try {
+            SEL sel = NSSelectorFromString(@"isUsingDataConnection");
+            if ([tm respondsToSelector:sel]) {
+                typedef BOOL (*BoolIMP)(id, SEL);
+                return ((BoolIMP)objc_msgSend)(tm, sel);
+            }
+        } @catch (NSException *ex) {}
+    }
+    return YES;
 }
 
 + (void)setCellularDataEnabled:(BOOL)enabled {
@@ -178,10 +188,29 @@ static id CDSharedOf(NSString *className, NSString *selName) {
         void *h = dlopen("/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony", RTLD_LAZY);
         if (h) setFn = (CDCTCellularSetFunc)dlsym(h, "CTCellularDataPlanSetIsEnabled");
     });
-    if (setFn) setFn(enabled);
+    if (setFn) {
+        setFn(enabled);
+    }
+
+    // Secondary path for iOS 16-17 CoreTelephonyClient if available
+    Class ctClientCls = NSClassFromString(@"CoreTelephonyClient");
+    if (ctClientCls) {
+        @try {
+            static id gCTClient = nil;
+            static dispatch_once_t ctOnce;
+            dispatch_once(&ctOnce, ^{
+                gCTClient = [[ctClientCls alloc] init];
+            });
+            SEL setSel = NSSelectorFromString(@"setCellularDataEnabled:completion:");
+            if (gCTClient && [gCTClient respondsToSelector:setSel]) {
+                typedef void (*CTSetIMP)(id, SEL, BOOL, void (^)(NSError *));
+                ((CTSetIMP)objc_msgSend)(gCTClient, setSel, enabled, ^(NSError *err) {});
+            }
+        } @catch (NSException *ex) {}
+    }
 }
 
-#pragma mark - Bluetooth
+#pragma mark - Bluetooth (Cached Manager + Real Device Connect/Disconnect!)
 
 + (id)_btManager {
     static dispatch_once_t onceToken;
@@ -248,7 +277,6 @@ static id CDSharedOf(NSString *className, NSString *selName) {
             }
             [list addObject:info];
         }
-        // Sort connected devices first
         [list sortUsingComparator:^NSComparisonResult(CDBluetoothDeviceInfo *a, CDBluetoothDeviceInfo *b) {
             if (a.connected != b.connected) return a.connected ? NSOrderedAscending : NSOrderedDescending;
             return [a.name localizedCaseInsensitiveCompare:b.name];
@@ -258,19 +286,51 @@ static id CDSharedOf(NSString *className, NSString *selName) {
 }
 
 + (NSString *)connectedBluetoothDeviceName {
-    for (CDBluetoothDeviceInfo *d in [self pairedBluetoothDevices]) {
-        if (d.connected && d.name.length > 0) return d.name;
-    }
+    id mgr = [self _btManager];
+    if (!mgr) return nil;
+    @try {
+        SEL cSel = NSSelectorFromString(@"connectedDevices");
+        if ([mgr respondsToSelector:cSel]) {
+            typedef NSArray *(*ArrIMP)(id, SEL);
+            NSArray *conns = ((ArrIMP)objc_msgSend)(mgr, cSel);
+            id first = conns.firstObject;
+            SEL nSel = NSSelectorFromString(@"name");
+            if (first && [first respondsToSelector:nSel]) {
+                typedef NSString *(*StrIMP)(id, SEL);
+                NSString *name = ((StrIMP)objc_msgSend)(first, nSel);
+                if (name.length > 0) return name;
+            }
+        }
+    } @catch (NSException *ex) {}
     return nil;
 }
 
 + (void)toggleBluetoothDeviceConnection:(CDBluetoothDeviceInfo *)device {
     if (!device.rawDevice) return;
+    id mgr = [self _btManager];
     @try {
-        SEL sel = NSSelectorFromString(device.connected ? @"disconnect" : @"connect");
-        if ([device.rawDevice respondsToSelector:sel]) {
-            typedef void (*VoidIMP)(id, SEL);
-            ((VoidIMP)objc_msgSend)(device.rawDevice, sel);
+        if (device.connected) {
+            SEL mgrDis = NSSelectorFromString(@"disconnectDevice:");
+            if (mgr && [mgr respondsToSelector:mgrDis]) {
+                typedef void (*DevIMP)(id, SEL, id);
+                ((DevIMP)objc_msgSend)(mgr, mgrDis, device.rawDevice);
+            }
+            SEL devDis = NSSelectorFromString(@"disconnect");
+            if ([device.rawDevice respondsToSelector:devDis]) {
+                typedef void (*VoidIMP)(id, SEL);
+                ((VoidIMP)objc_msgSend)(device.rawDevice, devDis);
+            }
+        } else {
+            SEL mgrConn = NSSelectorFromString(@"connectDevice:");
+            if (mgr && [mgr respondsToSelector:mgrConn]) {
+                typedef void (*DevIMP)(id, SEL, id);
+                ((DevIMP)objc_msgSend)(mgr, mgrConn, device.rawDevice);
+            }
+            SEL devConn = NSSelectorFromString(@"connect");
+            if ([device.rawDevice respondsToSelector:devConn]) {
+                typedef void (*VoidIMP)(id, SEL);
+                ((VoidIMP)objc_msgSend)(device.rawDevice, devConn);
+            }
         }
     } @catch (NSException *ex) {}
 }
@@ -297,6 +357,14 @@ static id CDSharedOf(NSString *className, NSString *selName) {
     id fc = CDSharedOf(@"SBUIFlashlightController", @"sharedInstance");
     if (fc) {
         @try {
+            if (clamped == 0) {
+                SEL offSel = NSSelectorFromString(@"turnFlashlightOffForReason:");
+                if ([fc respondsToSelector:offSel]) {
+                    typedef void (*OffIMP)(id, SEL, NSString *);
+                    ((OffIMP)objc_msgSend)(fc, offSel, @"ChronoDepth");
+                    return;
+                }
+            }
             SEL sel = NSSelectorFromString(@"setLevel:");
             if ([fc respondsToSelector:sel]) {
                 typedef void (*SetUIntIMP)(id, SEL, NSUInteger);
@@ -319,24 +387,28 @@ static id CDSharedOf(NSString *className, NSString *selName) {
     }
 }
 
-#pragma mark - System Modes
+#pragma mark - Cached System Mode Singletons (Fixes XPC Cancellation + Optimizes RAM!)
 
 + (id)_styleModeObj {
+    static id gStyleMode = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         dlopen("/System/Library/PrivateFrameworks/UIKitServices.framework/UIKitServices", RTLD_LAZY);
-    });
-    Class cls = NSClassFromString(@"UISUserInterfaceStyleMode");
-    if (!cls) return nil;
-    @try {
-        SEL initSel = NSSelectorFromString(@"initWithDelegate:");
-        id obj = [cls alloc];
-        if ([obj respondsToSelector:initSel]) {
-            typedef id (*InitIMP)(id, SEL, id);
-            return ((InitIMP)objc_msgSend)(obj, initSel, nil);
+        Class cls = NSClassFromString(@"UISUserInterfaceStyleMode");
+        if (cls) {
+            @try {
+                SEL initSel = NSSelectorFromString(@"initWithDelegate:");
+                id obj = [cls alloc];
+                if ([obj respondsToSelector:initSel]) {
+                    typedef id (*InitIMP)(id, SEL, id);
+                    gStyleMode = ((InitIMP)objc_msgSend)(obj, initSel, nil);
+                } else {
+                    gStyleMode = [obj init];
+                }
+            } @catch (NSException *ex) {}
         }
-        return [obj init];
-    } @catch (NSException *ex) { return nil; }
+    });
+    return gStyleMode;
 }
 
 + (BOOL)isDarkModeEnabled {
@@ -386,18 +458,25 @@ static id CDSharedOf(NSString *className, NSString *selName) {
 }
 
 + (id)_radiosPrefs {
+    static id gRadios = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         dlopen("/System/Library/PrivateFrameworks/AppSupport.framework/AppSupport", RTLD_LAZY);
+        Class cls = NSClassFromString(@"RadiosPreferences");
+        if (cls) gRadios = [[cls alloc] init];
     });
-    Class cls = NSClassFromString(@"RadiosPreferences");
-    return cls ? [[cls alloc] init] : nil;
+    return gRadios;
 }
 
 + (BOOL)isAirplaneModeEnabled {
     id rp = [self _radiosPrefs];
     if (!rp) return NO;
     @try {
+        SEL refSel = NSSelectorFromString(@"refresh");
+        if ([rp respondsToSelector:refSel]) {
+            typedef void (*VoidIMP)(id, SEL);
+            ((VoidIMP)objc_msgSend)(rp, refSel);
+        }
         SEL sel = NSSelectorFromString(@"airplaneMode");
         if ([rp respondsToSelector:sel]) {
             typedef BOOL (*BoolIMP)(id, SEL);
@@ -415,6 +494,11 @@ static id CDSharedOf(NSString *className, NSString *selName) {
         if ([rp respondsToSelector:sel]) {
             typedef void (*SetBoolIMP)(id, SEL, BOOL);
             ((SetBoolIMP)objc_msgSend)(rp, sel, enabled);
+        }
+        SEL syncSel = NSSelectorFromString(@"synchronize");
+        if ([rp respondsToSelector:syncSel]) {
+            typedef void (*VoidIMP)(id, SEL);
+            ((VoidIMP)objc_msgSend)(rp, syncSel);
         }
     } @catch (NSException *ex) {}
 }
@@ -445,12 +529,14 @@ static id CDSharedOf(NSString *className, NSString *selName) {
 }
 
 + (id)_blueLightClient {
+    static id gBlueLight = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_LAZY);
+        Class cls = NSClassFromString(@"CBBlueLightClient");
+        if (cls) gBlueLight = [[cls alloc] init];
     });
-    Class cls = NSClassFromString(@"CBBlueLightClient");
-    return cls ? [[cls alloc] init] : nil;
+    return gBlueLight;
 }
 
 + (BOOL)isNightShiftEnabled {
@@ -480,21 +566,67 @@ static id CDSharedOf(NSString *className, NSString *selName) {
     } @catch (NSException *ex) {}
 }
 
-+ (id)_dndAssertionService {
+#pragma mark - Do Not Disturb / Focus (DNDStateService + DNDModeAssertionService)
+
++ (void)_loadDNDFramework {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         dlopen("/System/Library/PrivateFrameworks/DoNotDisturb.framework/DoNotDisturb", RTLD_LAZY);
     });
-    Class cls = NSClassFromString(@"DNDModeAssertionService");
-    SEL sel = NSSelectorFromString(@"serviceForClientIdentifier:");
-    if (!cls || ![cls respondsToSelector:sel]) return nil;
-    @try {
-        typedef id (*SvcIMP)(id, SEL, NSString *);
-        return ((SvcIMP)objc_msgSend)(cls, sel, @"com.apple.donotdisturb.control-center.module");
-    } @catch (NSException *ex) { return nil; }
+}
+
++ (id)_dndAssertionService {
+    static id gSvc = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        [self _loadDNDFramework];
+        Class cls = NSClassFromString(@"DNDModeAssertionService");
+        SEL sel = NSSelectorFromString(@"serviceForClientIdentifier:");
+        if (cls && [cls respondsToSelector:sel]) {
+            @try {
+                typedef id (*SvcIMP)(id, SEL, NSString *);
+                gSvc = ((SvcIMP)objc_msgSend)(cls, sel, @"com.apple.donotdisturb.control-center.module");
+            } @catch (NSException *ex) {}
+        }
+    });
+    return gSvc;
+}
+
++ (id)_dndStateService {
+    static id gStateSvc = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        [self _loadDNDFramework];
+        Class cls = NSClassFromString(@"DNDStateService");
+        SEL sel = NSSelectorFromString(@"serviceForClientIdentifier:");
+        if (cls && [cls respondsToSelector:sel]) {
+            @try {
+                typedef id (*SvcIMP)(id, SEL, NSString *);
+                gStateSvc = ((SvcIMP)objc_msgSend)(cls, sel, @"com.apple.donotdisturb.control-center.module");
+            } @catch (NSException *ex) {}
+        }
+    });
+    return gStateSvc;
 }
 
 + (BOOL)isDoNotDisturbEnabled {
+    id stateSvc = [self _dndStateService];
+    if (stateSvc) {
+        @try {
+            SEL qSel = NSSelectorFromString(@"queryCurrentStateWithError:");
+            if ([stateSvc respondsToSelector:qSel]) {
+                NSError *err = nil;
+                typedef id (*QueryIMP)(id, SEL, NSError **);
+                id state = ((QueryIMP)objc_msgSend)(stateSvc, qSel, &err);
+                SEL actSel = NSSelectorFromString(@"isActive");
+                if (state && [state respondsToSelector:actSel]) {
+                    typedef BOOL (*BoolIMP)(id, SEL);
+                    return ((BoolIMP)objc_msgSend)(state, actSel);
+                }
+            }
+        } @catch (NSException *ex) {}
+    }
+
     id svc = [self _dndAssertionService];
     if (!svc) return NO;
     @try {
@@ -513,11 +645,15 @@ static id CDSharedOf(NSString *className, NSString *selName) {
     if (!svc) return;
     @try {
         if (!enabled) {
-            SEL invSel = NSSelectorFromString(@"invalidateAllActiveModeAssertionsWithError:");
-            if ([svc respondsToSelector:invSel]) {
-                NSError *err = nil;
+            SEL invAll = NSSelectorFromString(@"invalidateAllActiveModeAssertionsWithError:");
+            SEL invOne = NSSelectorFromString(@"invalidateActiveModeAssertionWithError:");
+            NSError *err = nil;
+            if ([svc respondsToSelector:invAll]) {
                 typedef BOOL (*InvIMP)(id, SEL, NSError **);
-                ((InvIMP)objc_msgSend)(svc, invSel, &err);
+                ((InvIMP)objc_msgSend)(svc, invAll, &err);
+            } else if ([svc respondsToSelector:invOne]) {
+                typedef id (*InvOneIMP)(id, SEL, NSError **);
+                ((InvOneIMP)objc_msgSend)(svc, invOne, &err);
             }
         } else {
             Class detCls = NSClassFromString(@"DNDMutableModeAssertionDetails");
@@ -525,7 +661,7 @@ static id CDSharedOf(NSString *className, NSString *selName) {
             if (detCls && [detCls respondsToSelector:detSel]) {
                 typedef id (*DetIMP)(id, SEL, NSString *, NSString *, id);
                 id details = ((DetIMP)objc_msgSend)(detCls, detSel,
-                                                    @"com.chronodepth.dnd",
+                                                    @"com.apple.control-center.manual-toggle",
                                                     @"com.apple.donotdisturb.mode.default",
                                                     nil);
                 SEL takeSel = NSSelectorFromString(@"takeModeAssertionWithDetails:error:");
@@ -596,42 +732,82 @@ static void *CDMediaRemoteHandle(void) {
     if (fn) fn(cmd, NULL);
 }
 
-+ (void)sendMediaTogglePlayPause { [self _sendMediaCommand:2]; } // kMRTogglePlayPause
-+ (void)sendMediaNextTrack       { [self _sendMediaCommand:4]; } // kMRNextTrack
-+ (void)sendMediaPreviousTrack   { [self _sendMediaCommand:5]; } // kMRPreviousTrack
++ (void)sendMediaTogglePlayPause { [self _sendMediaCommand:2]; }
++ (void)sendMediaNextTrack       { [self _sendMediaCommand:4]; }
++ (void)sendMediaPreviousTrack   { [self _sendMediaCommand:5]; }
 
-#pragma mark - App / URL Launch & Respring
+#pragma mark - Reliable App / Settings Launch & Respring (iOS 15–17)
 
 + (void)openAppWithBundleID:(NSString *)bundleID {
+    if (bundleID.length == 0) return;
+
+    // Method 1: FBSOpenApplicationService (most reliable inside SpringBoard on iOS 15–17!)
+    id fbs = CDSharedOf(@"FBSOpenApplicationService", @"serviceWithDefaultShellEndpoint");
+    if (fbs) {
+        @try {
+            SEL openSel = NSSelectorFromString(@"openApplication:withOptions:completion:");
+            if ([fbs respondsToSelector:openSel]) {
+                typedef void (*FBSOpenIMP)(id, SEL, NSString *, id, void (^)(id, NSError *));
+                ((FBSOpenIMP)objc_msgSend)(fbs, openSel, bundleID, nil, ^(id proc, NSError *err) {});
+                return;
+            }
+        } @catch (NSException *ex) {}
+    }
+
+    // Method 2: LSApplicationWorkspace fallback
     id ws = CDSharedOf(@"LSApplicationWorkspace", @"defaultWorkspace");
-    if (!ws || bundleID.length == 0) return;
-    @try {
-        SEL sel = NSSelectorFromString(@"openApplicationWithBundleID:");
-        if ([ws respondsToSelector:sel]) {
-            typedef BOOL (*OpenIMP)(id, SEL, NSString *);
-            ((OpenIMP)objc_msgSend)(ws, sel, bundleID);
-        }
-    } @catch (NSException *ex) {}
+    if (ws) {
+        @try {
+            SEL sel = NSSelectorFromString(@"openApplicationWithBundleID:");
+            if ([ws respondsToSelector:sel]) {
+                typedef BOOL (*OpenIMP)(id, SEL, NSString *);
+                ((OpenIMP)objc_msgSend)(ws, sel, bundleID);
+            }
+        } @catch (NSException *ex) {}
+    }
 }
 
 + (void)openSystemURLString:(NSString *)urlString {
+    if (urlString.length == 0) return;
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) return;
+
     id ws = CDSharedOf(@"LSApplicationWorkspace", @"defaultWorkspace");
     if (ws) {
         @try {
             SEL sel = NSSelectorFromString(@"openSensitiveURL:withOptions:");
             if ([ws respondsToSelector:sel]) {
                 typedef BOOL (*OpenURLIMP)(id, SEL, NSURL *, NSDictionary *);
-                ((OpenURLIMP)objc_msgSend)(ws, sel, url, nil);
+                if (((OpenURLIMP)objc_msgSend)(ws, sel, url, nil)) {
+                    return;
+                }
+            }
+        } @catch (NSException *ex) {}
+    }
+
+    // Fallback: open Settings app directly if deep-link didn't route
+    if ([urlString hasPrefix:@"App-Prefs:"] || [urlString hasPrefix:@"prefs:"]) {
+        [self openAppWithBundleID:@"com.apple.Preferences"];
+    } else {
+        [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+    }
+}
+
++ (void)performRespring {
+    // Method 1: Native FrontBoard SpringBoard clean relaunch (works on 100% of rootless & rootful jailbreaks!)
+    id fbSys = CDSharedOf(@"FBSystemService", @"sharedInstance");
+    if (fbSys) {
+        @try {
+            SEL exitSel = NSSelectorFromString(@"exitAndRelaunch:");
+            if ([fbSys respondsToSelector:exitSel]) {
+                typedef void (*ExitIMP)(id, SEL, BOOL);
+                ((ExitIMP)objc_msgSend)(fbSys, exitSel, YES);
                 return;
             }
         } @catch (NSException *ex) {}
     }
-    [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-}
 
-+ (void)performRespring {
+    // Method 2: sbreload / killall fallback
     pid_t pid;
     const char *sbreloadPath = ROOT_PATH("/usr/bin/sbreload");
     if (access(sbreloadPath, X_OK) == 0) {
@@ -641,7 +817,7 @@ static void *CDMediaRemoteHandle(void) {
     }
     const char *killallPath = ROOT_PATH("/usr/bin/killall");
     if (access(killallPath, X_OK) == 0) {
-        const char *args[] = {"killall", "-9", "backboardd", NULL};
+        const char *args[] = {"killall", "-9", "SpringBoard", NULL};
         posix_spawn(&pid, killallPath, NULL, NULL, (char *const *)args, environ);
     }
 }

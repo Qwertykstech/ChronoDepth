@@ -7,6 +7,7 @@
 #import "CDCustomClockView.h"
 #import "CDPixelShadeView.h"
 #import <objc/message.h>
+#import <math.h>
 
 // ============================================================================
 // Stage Container View (hosts Custom Clock + Universal Vision Depth Cutout)
@@ -141,9 +142,14 @@ static id CDSafeKVC(id obj, NSString *key) {
 
 static void CDApplyStockViewHidden(UIView *view, BOOL shouldHide) {
     if (!view) return;
+    CGFloat targetAlpha = shouldHide ? 0.0 : 1.0;
+    // Fast-path no-op during frequent SpringBoard layoutSubviews passes
+    if (view.hidden == shouldHide && fabs(view.alpha - targetAlpha) < 0.01) {
+        return;
+    }
     CDSetFlag(view, kCDApplyingStockHideKey, YES);
     view.hidden = shouldHide;
-    view.alpha = shouldHide ? 0.0 : 1.0;
+    view.alpha = targetAlpha;
     CDSetFlag(view, kCDApplyingStockHideKey, NO);
 }
 
@@ -616,12 +622,35 @@ static BOOL CDShouldHideLockNotifList(void) {
     }
 }
 
+- (void)viewWillDisappear:(BOOL)animated {
+    %orig;
+    CDPrefs *prefs = [CDPrefs sharedPrefs];
+    if (prefs.enabled && prefs.pixelControlCenterEnabled) {
+        CDPixelShadeView *shade = objc_getAssociatedObject(self, kCDPixelShadeKey);
+        if (shade && !shade.hidden) {
+            [shade playQuickCloseAnimation];
+        }
+    }
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    %orig;
+    CDPixelShadeView *shade = objc_getAssociatedObject(self, kCDPixelShadeKey);
+    if (shade) {
+        [shade resetAfterDismiss];
+    }
+}
+
 - (void)viewDidLayoutSubviews {
     %orig;
     CDPixelShadeView *shade = objc_getAssociatedObject(self, kCDPixelShadeKey);
     if (shade && !shade.hidden) {
-        shade.frame = self.view.bounds;
-        [self.view bringSubviewToFront:shade];
+        if (!CGRectEqualToRect(shade.frame, self.view.bounds)) {
+            shade.frame = self.view.bounds;
+        }
+        if (self.view.subviews.lastObject != shade) {
+            [self.view bringSubviewToFront:shade];
+        }
     }
 }
 
@@ -634,7 +663,7 @@ static BOOL CDShouldHideLockNotifList(void) {
     if (active) {
         if (!shade) {
             shade = [[CDPixelShadeView alloc] initWithFrame:self.view.bounds];
-            shade.onRequestDismiss = ^{
+            shade.onRequestDismiss = ^(BOOL systemAnimated) {
                 Class ccc = NSClassFromString(@"SBControlCenterController");
                 SEL sharedSel = NSSelectorFromString(@"sharedInstance");
                 if (ccc && [ccc respondsToSelector:sharedSel]) {
@@ -644,7 +673,7 @@ static BOOL CDShouldHideLockNotifList(void) {
                         SEL disSel = NSSelectorFromString(@"dismissAnimated:");
                         if (inst && [inst respondsToSelector:disSel]) {
                             typedef void (*DisIMP)(id, SEL, BOOL);
-                            ((DisIMP)objc_msgSend)(inst, disSel, YES);
+                            ((DisIMP)objc_msgSend)(inst, disSel, systemAnimated);
                         }
                     } @catch (NSException *ex) {}
                 }
@@ -655,14 +684,15 @@ static BOOL CDShouldHideLockNotifList(void) {
             [self.view addSubview:shade];
         }
 
-        // Hide stock Apple Control Center modules cleanly while Pixel Shade is active
         for (UIView *sub in self.view.subviews) {
-            if (sub != shade) {
+            if (sub != shade && !sub.hidden) {
                 sub.hidden = YES;
             }
         }
         shade.hidden = NO;
-        shade.frame = self.view.bounds;
+        if (!CGRectEqualToRect(shade.frame, self.view.bounds)) {
+            shade.frame = self.view.bounds;
+        }
         [self.view bringSubviewToFront:shade];
         [shade refreshState];
     } else {
@@ -670,7 +700,7 @@ static BOOL CDShouldHideLockNotifList(void) {
             shade.hidden = YES;
         }
         for (UIView *sub in self.view.subviews) {
-            if (sub != shade) {
+            if (sub != shade && sub.hidden) {
                 sub.hidden = NO;
             }
         }
