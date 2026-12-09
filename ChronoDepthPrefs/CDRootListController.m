@@ -1302,16 +1302,6 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     }
     [self _setPrefValue:@(btn.tag) forKey:@"colorPreset" notifyRescan:NO];
     [self _updateColorSwatchSelection];
-    [self _updateShadeThemeSelection];
-}
-
-- (void)_updateShadeThemeSelection {
-    NSInteger activeTheme = (NSInteger)[CDPrefs sharedPrefs].shadeTheme;
-    for (UIButton *b in self.shadeThemeButtons) {
-        BOOL sel = (b.tag == activeTheme);
-        b.layer.borderColor = sel ? [UIColor whiteColor].CGColor : [UIColor clearColor].CGColor;
-        b.backgroundColor = sel ? [UIColor colorWithWhite:1.0 alpha:0.10] : [UIColor clearColor];
-    }
 }
 
 - (void)_promptCustomHexColor {
