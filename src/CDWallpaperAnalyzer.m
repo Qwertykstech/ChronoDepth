@@ -7,6 +7,8 @@
 #import <objc/message.h>
 #import <dlfcn.h>
 #import <math.h>
+#import <stdlib.h>
+#import <string.h>
 
 @implementation CDWallpaperAnalysisResult
 @end
@@ -57,7 +59,6 @@ static BOOL CDImageLooksNonEmpty(UIImage *img) {
     size_t h = CGImageGetHeight(cg);
     if (w < 32 || h < 32) return NO;
 
-    // Sample a tiny 8x8 thumbnail to verify it isn't solid transparent or pure black
     uint8_t pixels[8 * 8 * 4];
     memset(pixels, 0, sizeof(pixels));
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
@@ -74,11 +75,11 @@ static BOOL CDImageLooksNonEmpty(UIImage *img) {
         uint8_t g = pixels[i * 4 + 1];
         uint8_t b = pixels[i * 4 + 2];
         uint8_t a = pixels[i * 4 + 3];
-        if (a > 20 && (r + g + b) > 12) {
+        if (a > 20 && (r + g + b) > 10) {
             nonDarkCount++;
         }
     }
-    return nonDarkCount >= 3;
+    return nonDarkCount >= 2;
 }
 
 static UIImage *CDAspectFillCropImage(UIImage *source, CGSize targetPixelSize) {
@@ -138,7 +139,6 @@ static UIImage *CDFindNewestPosterBoardImage(NSString **outSig) {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSMutableArray<NSString *> *searchRoots = [NSMutableArray array];
 
-    // Check common PosterBoard & SpringBoard wallpaper directories
     NSString *pbLib = @"/var/mobile/Library/PosterBoard";
     if ([fm fileExistsAtPath:pbLib]) {
         [searchRoots addObject:pbLib];
@@ -176,7 +176,7 @@ static UIImage *CDFindNewestPosterBoardImage(NSString **outSig) {
             NSString *fullPath = [root stringByAppendingPathComponent:relPath];
             NSDictionary *attrs = [fm attributesOfItemAtPath:fullPath error:nil];
             unsigned long long fileSize = [attrs fileSize];
-            if (fileSize < 25000) continue; // skip tiny icons/thumbnails
+            if (fileSize < 25000) continue;
 
             NSDate *modDate = attrs[NSFileModificationDate];
             if (!bestDate || [modDate compare:bestDate] == NSOrderedDescending ||
@@ -201,7 +201,7 @@ static UIImage *CDFindNewestPosterBoardImage(NSString **outSig) {
     CDPrefs *prefs = [CDPrefs sharedPrefs];
     NSFileManager *fm = [NSFileManager defaultManager];
 
-    // 1. User-selected custom wallpaper photo (highest priority when enabled)
+    // 1. User-selected custom wallpaper photo
     if (prefs.useCustomWallpaperImage && [fm fileExistsAtPath:kCDCustomWallpaperPath]) {
         NSDictionary *attrs = [fm attributesOfItemAtPath:kCDCustomWallpaperPath error:nil];
         NSDate *mod = attrs[NSFileModificationDate];
@@ -225,7 +225,7 @@ static UIImage *CDFindNewestPosterBoardImage(NSString **outSig) {
             if (controller && [controller respondsToSelector:imgSel]) {
                 typedef UIImage *(*ImgForVariantIMP)(id, SEL, NSInteger);
                 ImgForVariantIMP fn = (ImgForVariantIMP)objc_msgSend;
-                UIImage *img = fn(controller, imgSel, 0); // 0 = Lock Screen
+                UIImage *img = fn(controller, imgSel, 0);
                 if (CDImageLooksNonEmpty(img)) {
                     if (outSignature) *outSignature = [NSString stringWithFormat:@"sbwc:%p:%fx%f", img.CGImage, img.size.width, img.size.height];
                     return img;
@@ -234,7 +234,7 @@ static UIImage *CDFindNewestPosterBoardImage(NSString **outSig) {
         } @catch (NSException *e) {}
     }
 
-    // 3. Classic LockBackground.cpbitmap (iOS 15-17)
+    // 3. Classic LockBackground.cpbitmap
     NSString *cpbitmapPath = @"/var/mobile/Library/SpringBoard/LockBackground.cpbitmap";
     if ([fm fileExistsAtPath:cpbitmapPath]) {
         NSDictionary *attrs = [fm attributesOfItemAtPath:cpbitmapPath error:nil];
@@ -248,7 +248,7 @@ static UIImage *CDFindNewestPosterBoardImage(NSString **outSig) {
         }
     }
 
-    // 4. iOS 16-17 PosterBoard stored Lock Screen wallpaper photo/snapshot
+    // 4. iOS 16-17 PosterBoard stored Lock Screen wallpaper
     NSString *pbSig = nil;
     UIImage *pbImg = CDFindNewestPosterBoardImage(&pbSig);
     if (CDImageLooksNonEmpty(pbImg)) {
@@ -272,9 +272,14 @@ static UIImage *CDFindNewestPosterBoardImage(NSString **outSig) {
     return nil;
 }
 
-#pragma mark - Vision + Fallback Universal Segmentation
+#pragma mark - PixelBuffer Extraction
 
-static BOOL CDExtractGrayscaleFromPixelBuffer(CVPixelBufferRef pb, uint8_t **outBytes, size_t *outW, size_t *outH) {
+/// Extracts grayscale top-down bytes from CVPixelBuffer. If flipVertical is YES, flips rows (needed for VNSaliencyImageObservation!).
+static BOOL CDExtractGrayscaleFromPixelBuffer(CVPixelBufferRef pb,
+                                              BOOL flipVertical,
+                                              uint8_t **outBytes,
+                                              size_t *outW,
+                                              size_t *outH) {
     if (!pb) return NO;
     CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
     size_t w = CVPixelBufferGetWidth(pb);
@@ -296,21 +301,22 @@ static BOOL CDExtractGrayscaleFromPixelBuffer(CVPixelBufferRef pb, uint8_t **out
 
     if (fmt == kCVPixelFormatType_OneComponent32Float) {
         for (size_t y = 0; y < h; y++) {
+            size_t dstY = flipVertical ? (h - 1 - y) : y;
             const float *row = (const float *)((const uint8_t *)base + y * bpr);
             for (size_t x = 0; x < w; x++) {
                 float v = row[x];
                 if (v < 0.0f) v = 0.0f;
                 if (v > 1.0f) v = 1.0f;
-                buf[y * w + x] = (uint8_t)(v * 255.0f);
+                buf[dstY * w + x] = (uint8_t)(v * 255.0f);
             }
         }
     } else if (fmt == kCVPixelFormatType_OneComponent8) {
         for (size_t y = 0; y < h; y++) {
+            size_t dstY = flipVertical ? (h - 1 - y) : y;
             const uint8_t *row = (const uint8_t *)base + y * bpr;
-            memcpy(buf + y * w, row, w);
+            memcpy(buf + dstY * w, row, w);
         }
     } else {
-        // Fallback via CIImage grayscale render
         CIImage *ci = [CIImage imageWithCVPixelBuffer:pb];
         CIContext *tmpCtx = [CIContext contextWithOptions:nil];
         CGColorSpaceRef grayCS = CGColorSpaceCreateDeviceGray();
@@ -335,7 +341,8 @@ static CGFloat CDMaskCoverageRatio(const uint8_t *mask, size_t w, size_t h, uint
     return (CGFloat)count / (CGFloat)total;
 }
 
-/// Engine 1 (iOS 17+): Apple Neural Engine Subject Lift (ANY foreground object!)
+#pragma mark - Engine 1 (iOS 17+ Neural Subject Lift) & Engine 2 (iOS 15-16 Person Segmentation)
+
 static BOOL CDRunIOS17ForegroundMask(CGImageRef cgImg, uint8_t **outMask, size_t *outW, size_t *outH) {
     Class reqCls = NSClassFromString(@"VNGenerateForegroundInstanceMaskRequest");
     if (!reqCls) return NO;
@@ -371,7 +378,7 @@ static BOOL CDRunIOS17ForegroundMask(CGImageRef cgImg, uint8_t **outMask, size_t
             return NO;
         }
 
-        BOOL ok = CDExtractGrayscaleFromPixelBuffer(pb, outMask, outW, outH);
+        BOOL ok = CDExtractGrayscaleFromPixelBuffer(pb, NO, outMask, outW, outH);
         CVPixelBufferRelease(pb);
         return ok;
     } @catch (NSException *ex) {
@@ -379,7 +386,6 @@ static BOOL CDRunIOS17ForegroundMask(CGImageRef cgImg, uint8_t **outMask, size_t
     }
 }
 
-/// Engine 2 (iOS 15–16): Vision Person Segmentation
 static BOOL CDRunPersonSegmentationMask(CGImageRef cgImg, uint8_t **outMask, size_t *outW, size_t *outH) {
     if (@available(iOS 15.0, *)) {
         VNGeneratePersonSegmentationRequest *request = [[VNGeneratePersonSegmentationRequest alloc] init];
@@ -393,18 +399,41 @@ static BOOL CDRunPersonSegmentationMask(CGImageRef cgImg, uint8_t **outMask, siz
         }
         VNPixelBufferObservation *obs = request.results.firstObject;
         if (!obs || !obs.pixelBuffer) return NO;
-        return CDExtractGrayscaleFromPixelBuffer(obs.pixelBuffer, outMask, outW, outH);
+        return CDExtractGrayscaleFromPixelBuffer(obs.pixelBuffer, NO, outMask, outW, outH);
     }
     return NO;
 }
 
-/// Engine 3 (Universal Fallback for iOS 15-16 non-human subjects: Spider-Man, cars, mountains, anime, logos)
-static BOOL CDRunUniversalSaliencyColorMask(CGImageRef cgImg, uint8_t **outMask, size_t *outW, size_t *outH) {
-    size_t w = 256;
-    size_t h = (size_t)MAX(128, (double)CGImageGetHeight(cgImg) / MAX(1.0, (double)CGImageGetWidth(cgImg)) * 256.0);
-    if (h > 560) h = 560;
+#pragma mark - Engine 3: True Background Flood-Fill + Edge Barrier + Main Subject Component
 
-    uint8_t *rgba = (uint8_t *)calloc(w * h * 4, 1);
+static inline float CDRGBDist(const uint8_t *rgba, size_t i1, size_t i2) {
+    float dr = (float)rgba[i1 * 4 + 0] - (float)rgba[i2 * 4 + 0];
+    float dg = (float)rgba[i1 * 4 + 1] - (float)rgba[i2 * 4 + 1];
+    float db = (float)rgba[i1 * 4 + 2] - (float)rgba[i2 * 4 + 2];
+    return sqrtf(dr * dr + dg * dg + db * db);
+}
+
+static inline float CDRGBDistToColor(const uint8_t *rgba, size_t idx, float cr, float cg, float cb) {
+    float dr = (float)rgba[idx * 4 + 0] - cr;
+    float dg = (float)rgba[idx * 4 + 1] - cg;
+    float db = (float)rgba[idx * 4 + 2] - cb;
+    return sqrtf(dr * dr + dg * dg + db * db);
+}
+
+/// Separates true border-connected background from foreground objects using Sobel edge barriers,
+/// BFS flood-fill from sky/borders, connected-component filtering (drops floating text/lines),
+/// and correctly Y-oriented Vision saliency scoring.
+static BOOL CDRunBackgroundAwareSubjectMask(CGImageRef cgImg,
+                                            CGFloat sensitivity,
+                                            uint8_t **outMask,
+                                            size_t *outW,
+                                            size_t *outH) {
+    size_t w = 256;
+    double ratio = (double)CGImageGetHeight(cgImg) / MAX(1.0, (double)CGImageGetWidth(cgImg));
+    size_t h = (size_t)MAX(128.0, MIN(560.0, round(ratio * (double)w)));
+    size_t total = w * h;
+
+    uint8_t *rgba = (uint8_t *)calloc(total * 4, 1);
     if (!rgba) return NO;
 
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
@@ -419,18 +448,162 @@ static BOOL CDRunUniversalSaliencyColorMask(CGImageRef cgImg, uint8_t **outMask,
     CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), cgImg);
     CGContextRelease(ctx);
 
-    // Sample 5 top-sky/border background prototypes (top-left, top-mid-left, top-center, top-mid-right, top-right)
-    float bgR[5], bgG[5], bgB[5];
-    size_t sampleXs[5] = { w / 12, w / 4, w / 2, (w * 3) / 4, (w * 11) / 12 };
-    size_t sampleY = MAX((size_t)2, h / 24);
-    for (int k = 0; k < 5; k++) {
-        size_t idx = (sampleY * w + sampleXs[k]) * 4;
-        bgR[k] = rgba[idx + 0];
-        bgG[k] = rgba[idx + 1];
-        bgB[k] = rgba[idx + 2];
+    // 1. Compute luminance + Sobel edge magnitude (acts as barrier around anime outlines / subject silhouettes)
+    uint8_t *luma = (uint8_t *)malloc(total);
+    uint8_t *edge = (uint8_t *)calloc(total, 1);
+    if (!luma || !edge) {
+        free(rgba); free(luma); free(edge);
+        return NO;
+    }
+    for (size_t i = 0; i < total; i++) {
+        luma[i] = (uint8_t)((rgba[i * 4 + 0] * 77 + rgba[i * 4 + 1] * 150 + rgba[i * 4 + 2] * 29) >> 8);
+    }
+    for (size_t y = 1; y + 1 < h; y++) {
+        for (size_t x = 1; x + 1 < w; x++) {
+            int gx = -luma[(y - 1) * w + (x - 1)] + luma[(y - 1) * w + (x + 1)]
+                     - 2 * luma[y * w + (x - 1)]  + 2 * luma[y * w + (x + 1)]
+                     - luma[(y + 1) * w + (x - 1)] + luma[(y + 1) * w + (x + 1)];
+            int gy = -luma[(y - 1) * w + (x - 1)] - 2 * luma[(y - 1) * w + x] - luma[(y - 1) * w + (x + 1)]
+                     + luma[(y + 1) * w + (x - 1)] + 2 * luma[(y + 1) * w + x] + luma[(y + 1) * w + (x + 1)];
+            int mag = (abs(gx) + abs(gy)) >> 2;
+            edge[y * w + x] = (uint8_t)(mag > 255 ? 255 : mag);
+        }
+    }
+    free(luma);
+
+    // Dilate edge barrier by 1px (3x3 max) so tiny breaks in hair/manga outlines stay watertight against background flood-fill
+    uint8_t *edgeSealed = (uint8_t *)calloc(total, 1);
+    if (edgeSealed) {
+        for (size_t y = 1; y + 1 < h; y++) {
+            for (size_t x = 1; x + 1 < w; x++) {
+                uint8_t m = edge[y * w + x];
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        uint8_t v = edge[(y + dy) * w + (x + dx)];
+                        if (v > m) m = v;
+                    }
+                }
+                edgeSealed[y * w + x] = m;
+            }
+        }
+        free(edge);
+        edge = edgeSealed;
     }
 
-    // Optional Vision attention saliency boost
+    // 2. Determine dominant border background color (robust median-like cluster across top & upper side borders)
+    // Collect border samples from top 3 rows + upper 50% of left & right edges
+    size_t maxSamples = w * 3 + h;
+    size_t *borderIdxs = (size_t *)malloc(sizeof(size_t) * maxSamples);
+    size_t borderCount = 0;
+    for (size_t y = 0; y < 3 && y < h; y++) {
+        for (size_t x = 0; x < w; x += 2) {
+            if (edge[y * w + x] < 24) borderIdxs[borderCount++] = y * w + x;
+        }
+    }
+    for (size_t y = 3; y < h / 2; y += 2) {
+        if (edge[y * w + 1] < 24) borderIdxs[borderCount++] = y * w + 1;
+        if (edge[y * w + (w - 2)] < 24) borderIdxs[borderCount++] = y * w + (w - 2);
+    }
+
+    // Find the medoid (most-supported dominant background color, ignoring red text/ornaments on border!)
+    float bgR = 0, bgG = 0, bgB = 0;
+    if (borderCount > 0) {
+        size_t bestIdx = borderIdxs[0];
+        size_t bestVotes = 0;
+        size_t step = MAX((size_t)1, borderCount / 64);
+        for (size_t a = 0; a < borderCount; a += step) {
+            size_t idxA = borderIdxs[a];
+            size_t votes = 0;
+            for (size_t b = 0; b < borderCount; b += step) {
+                if (CDRGBDist(rgba, idxA, borderIdxs[b]) < 32.0f) votes++;
+            }
+            if (votes > bestVotes) {
+                bestVotes = votes;
+                bestIdx = idxA;
+            }
+        }
+        // Average all border pixels within 32 RGB units of the winning medoid
+        double rSum = 0, gSum = 0, bSum = 0;
+        size_t avgCnt = 0;
+        for (size_t i = 0; i < borderCount; i++) {
+            size_t idx = borderIdxs[i];
+            if (CDRGBDist(rgba, idx, bestIdx) < 34.0f) {
+                rSum += rgba[idx * 4 + 0];
+                gSum += rgba[idx * 4 + 1];
+                bSum += rgba[idx * 4 + 2];
+                avgCnt++;
+            }
+        }
+        if (avgCnt > 0) {
+            bgR = (float)(rSum / avgCnt);
+            bgG = (float)(gSum / avgCnt);
+            bgB = (float)(bSum / avgCnt);
+        }
+    }
+    free(borderIdxs);
+
+    // 3. BFS Flood-Fill of border-connected background!
+    // Higher sensitivity => tighter background tolerance (preserves subtle subject edges)
+    float sens = (float)MAX(0.10, MIN(0.90, sensitivity));
+    float globalTol = 68.0f - sens * 44.0f; // 0.5 -> ~46 RGB units, 0.8 -> ~33, 0.2 -> ~59
+    float stepTol = 26.0f - sens * 12.0f;   // Allows smooth sky gradients without jumping across object borders
+    uint8_t edgeWall = (uint8_t)(48.0f - sens * 24.0f); // Hard stop on object outlines
+
+    uint8_t *isBg = (uint8_t *)calloc(total, 1);
+    uint32_t *queue = (uint32_t *)malloc(sizeof(uint32_t) * total);
+    if (!isBg || !queue) {
+        free(rgba); free(edge); free(isBg); free(queue);
+        return NO;
+    }
+
+    size_t qHead = 0, qTail = 0;
+    // Seed from top edge and upper 65% of left & right edges wherever pixel matches background
+    for (size_t x = 0; x < w; x++) {
+        size_t idx = x;
+        if (edge[idx] < edgeWall && CDRGBDistToColor(rgba, idx, bgR, bgG, bgB) < globalTol) {
+            isBg[idx] = 1;
+            queue[qTail++] = (uint32_t)idx;
+        }
+    }
+    for (size_t y = 1; y < (h * 65) / 100; y++) {
+        size_t leftIdx = y * w;
+        if (!isBg[leftIdx] && edge[leftIdx] < edgeWall && CDRGBDistToColor(rgba, leftIdx, bgR, bgG, bgB) < globalTol) {
+            isBg[leftIdx] = 1;
+            queue[qTail++] = (uint32_t)leftIdx;
+        }
+        size_t rightIdx = y * w + (w - 1);
+        if (!isBg[rightIdx] && edge[rightIdx] < edgeWall && CDRGBDistToColor(rgba, rightIdx, bgR, bgG, bgB) < globalTol) {
+            isBg[rightIdx] = 1;
+            queue[qTail++] = (uint32_t)rightIdx;
+        }
+    }
+
+    // BFS propagation through smooth background up to object boundaries
+    while (qHead < qTail) {
+        uint32_t cur = queue[qHead++];
+        size_t cx = cur % w;
+        size_t cy = cur / w;
+
+        const int dx[4] = { -1, 1, 0, 0 };
+        const int dy[4] = { 0, 0, -1, 1 };
+        for (int d = 0; d < 4; d++) {
+            int nx = (int)cx + dx[d];
+            int ny = (int)cy + dy[d];
+            if (nx < 0 || nx >= (int)w || ny < 0 || ny >= (int)h) continue;
+            size_t nIdx = (size_t)ny * w + (size_t)nx;
+            if (isBg[nIdx]) continue;
+            if (edge[nIdx] >= edgeWall) continue;
+
+            float dGlobal = CDRGBDistToColor(rgba, nIdx, bgR, bgG, bgB);
+            float dStep = CDRGBDist(rgba, cur, nIdx);
+            if (dStep <= stepTol && dGlobal <= globalTol * 1.45f) {
+                isBg[nIdx] = 1;
+                queue[qTail++] = (uint32_t)nIdx;
+            }
+        }
+    }
+
+    // 4. Correctly Y-FLIPPED Vision Attention Saliency (for scoring which component is the true subject!)
     uint8_t *saliencyBuf = NULL;
     size_t salW = 0, salH = 0;
     VNGenerateAttentionBasedSaliencyImageRequest *salReq = [[VNGenerateAttentionBasedSaliencyImageRequest alloc] init];
@@ -439,55 +612,194 @@ static BOOL CDRunUniversalSaliencyColorMask(CGImageRef cgImg, uint8_t **outMask,
     if ([handler performRequests:@[salReq] error:&err] && !err) {
         VNSaliencyImageObservation *salObs = salReq.results.firstObject;
         if (salObs && salObs.pixelBuffer) {
-            CDExtractGrayscaleFromPixelBuffer(salObs.pixelBuffer, &saliencyBuf, &salW, &salH);
+            // CRITICAL: VNSaliencyImageObservation pixelBuffer is bottom-up -> flipVertical = YES!
+            CDExtractGrayscaleFromPixelBuffer(salObs.pixelBuffer, YES, &saliencyBuf, &salW, &salH);
         }
     }
 
-    uint8_t *mask = (uint8_t *)calloc(w * h, 1);
+    // Check how much background flood-fill found
+    size_t bgCount = 0;
+    for (size_t i = 0; i < total; i++) {
+        if (isBg[i]) bgCount++;
+    }
+    float bgRatio = (float)bgCount / (float)total;
+
+    uint8_t *mask = (uint8_t *)calloc(total, 1);
     if (!mask) {
-        free(rgba);
+        free(rgba); free(edge); free(isBg); free(queue);
         if (saliencyBuf) free(saliencyBuf);
         return NO;
     }
 
-    for (size_t y = 0; y < h; y++) {
-        float yNorm = (float)y / (float)h;
-        for (size_t x = 0; x < w; x++) {
-            size_t idx = (y * w + x) * 4;
-            float r = rgba[idx + 0];
-            float g = rgba[idx + 1];
-            float b = rgba[idx + 2];
+    if (bgRatio >= 0.10f && bgRatio <= 0.96f) {
+        // 5. Connected-component analysis on foreground (!isBg) to keep ONLY the real main object(s)
+        //    and discard thin background lines, corner kanji text, and tiny noise specks!
+        int32_t *compId = (int32_t *)malloc(sizeof(int32_t) * total);
+        if (compId) {
+            memset(compId, -1, sizeof(int32_t) * total);
 
-            // Min color distance to top-border background prototypes
-            float minDist = 999.0f;
-            for (int k = 0; k < 5; k++) {
-                float dr = r - bgR[k];
-                float dg = g - bgG[k];
-                float db = b - bgB[k];
-                float d = sqrtf(dr * dr + dg * dg + db * db);
-                if (d < minDist) minDist = d;
+            typedef struct {
+                size_t area;
+                size_t minX, maxX, minY, maxY;
+                double salSum;
+                double score;
+                BOOL keep;
+            } CDCompInfo;
+
+            size_t compCap = 64;
+            size_t compCount = 0;
+            CDCompInfo *comps = (CDCompInfo *)calloc(compCap, sizeof(CDCompInfo));
+
+            for (size_t i = 0; i < total; i++) {
+                if (isBg[i] || compId[i] != -1) continue;
+
+                if (compCount >= compCap) {
+                    compCap *= 2;
+                    comps = (CDCompInfo *)realloc(comps, sizeof(CDCompInfo) * compCap);
+                }
+                int32_t cid = (int32_t)compCount++;
+                CDCompInfo *info = &comps[cid];
+                info->area = 0;
+                info->minX = w; info->maxX = 0;
+                info->minY = h; info->maxY = 0;
+                info->salSum = 0.0;
+                info->score = 0.0;
+                info->keep = NO;
+
+                size_t ch = 0, ct = 0;
+                compId[i] = cid;
+                queue[ct++] = (uint32_t)i;
+
+                while (ch < ct) {
+                    uint32_t cur = queue[ch++];
+                    size_t cx = cur % w;
+                    size_t cy = cur / w;
+
+                    info->area++;
+                    if (cx < info->minX) info->minX = cx;
+                    if (cx > info->maxX) info->maxX = cx;
+                    if (cy < info->minY) info->minY = cy;
+                    if (cy > info->maxY) info->maxY = cy;
+
+                    if (saliencyBuf && salW > 0 && salH > 0) {
+                        size_t sx = (cx * salW) / w;
+                        size_t sy = (cy * salH) / h;
+                        if (sx >= salW) sx = salW - 1;
+                        if (sy >= salH) sy = salH - 1;
+                        info->salSum += (double)saliencyBuf[sy * salW + sx] / 255.0;
+                    }
+
+                    const int dx[4] = { -1, 1, 0, 0 };
+                    const int dy[4] = { 0, 0, -1, 1 };
+                    for (int d = 0; d < 4; d++) {
+                        int nx = (int)cx + dx[d];
+                        int ny = (int)cy + dy[d];
+                        if (nx < 0 || nx >= (int)w || ny < 0 || ny >= (int)h) continue;
+                        size_t nIdx = (size_t)ny * w + (size_t)nx;
+                        if (!isBg[nIdx] && compId[nIdx] == -1) {
+                            compId[nIdx] = cid;
+                            queue[ct++] = (uint32_t)nIdx;
+                        }
+                    }
+                }
             }
-            // Normalize color difference (~65 RGB units = clear subject edge)
-            float colorScore = fminf(1.0f, fmaxf(0.0f, (minDist - 18.0f) / 70.0f));
 
-            float salScore = 0.0f;
-            if (saliencyBuf && salW > 0 && salH > 0) {
+            // Score components: favor real foreground objects (substantial area + lower/center mass + saliency)
+            double bestScore = 0.0;
+            size_t bestArea = 0;
+            for (size_t c = 0; c < compCount; c++) {
+                CDCompInfo *info = &comps[c];
+                size_t boxW = (info->maxX >= info->minX) ? (info->maxX - info->minX + 1) : 0;
+                double areaRatio = (double)info->area / (double)total;
+
+                // Reject tiny specks (< 1.2% of screen)
+                if (areaRatio < 0.012) continue;
+                // Reject thin decorative border lines (width < 8% of screen and small area)
+                if (boxW < (w * 8) / 100 && areaRatio < 0.05) continue;
+                // Reject floating text/logos trapped entirely in the top 30% of the screen
+                if (info->maxY < (h * 30) / 100) continue;
+
+                double avgSal = (info->area > 0) ? (info->salSum / (double)info->area) : 0.2;
+                BOOL reachesLowerHalf = (info->maxY > (h * 55) / 100);
+                double score = (double)info->area * (reachesLowerHalf ? 2.5 : 1.0) * (0.45 + avgSal);
+                info->score = score;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestArea = info->area;
+                }
+            }
+
+            // Keep primary subject + any other major object (>= 28% of primary area)
+            for (size_t c = 0; c < compCount; c++) {
+                if (comps[c].score > 0.0 &&
+                    (comps[c].score >= bestScore * 0.99 || comps[c].area >= (size_t)(bestArea * 0.28))) {
+                    comps[c].keep = YES;
+                }
+            }
+
+            for (size_t i = 0; i < total; i++) {
+                int32_t cid = compId[i];
+                if (cid >= 0 && comps[cid].keep) {
+                    mask[i] = 255;
+                }
+            }
+
+            // 1px morphological closing (dilate then erode) to seal thin line-art gaps cleanly
+            uint8_t *tmp = (uint8_t *)calloc(total, 1);
+            if (tmp) {
+                for (size_t y = 1; y + 1 < h; y++) {
+                    for (size_t x = 1; x + 1 < w; x++) {
+                        size_t idx = y * w + x;
+                        if (mask[idx] || mask[idx - 1] || mask[idx + 1] || mask[idx - w] || mask[idx + w]) {
+                            tmp[idx] = 255;
+                        }
+                    }
+                }
+                for (size_t y = 1; y + 1 < h; y++) {
+                    for (size_t x = 1; x + 1 < w; x++) {
+                        size_t idx = y * w + x;
+                        if (tmp[idx] && tmp[idx - 1] && tmp[idx + 1] && tmp[idx - w] && tmp[idx + w]) {
+                            mask[idx] = 255;
+                        } else {
+                            mask[idx] = 0;
+                        }
+                    }
+                }
+                free(tmp);
+            }
+
+            free(comps);
+            free(compId);
+        }
+    } else if (saliencyBuf && salW > 0 && salH > 0) {
+        // Complex textured photo fallback (busy forest/city background on iOS 15-16):
+        // Intersect correctly-oriented saliency with non-background color difference so pure sky NEVER leaks!
+        for (size_t y = 0; y < h; y++) {
+            float yNorm = (float)y / (float)h;
+            for (size_t x = 0; x < w; x++) {
+                size_t idx = y * w + x;
+                if (isBg[idx]) continue;
+
                 size_t sx = (x * salW) / w;
                 size_t sy = (y * salH) / h;
                 if (sx >= salW) sx = salW - 1;
                 if (sy >= salH) sy = salH - 1;
-                salScore = (float)saliencyBuf[sy * salW + sx] / 255.0f;
+                float sal = (float)saliencyBuf[sy * salW + sx] / 255.0f;
+                float dist = CDRGBDistToColor(rgba, idx, bgR, bgG, bgB);
+                float col = fminf(1.0f, fmaxf(0.0f, (dist - 18.0f) / 60.0f));
+                float topSuppress = (yNorm < 0.10f) ? (yNorm / 0.10f) : 1.0f;
+                // Multiplicative gate: requires BOTH saliency AND non-background contrast!
+                float v = (sal * (0.35f + 0.65f * col)) * topSuppress;
+                if (v > 1.0f) v = 1.0f;
+                mask[idx] = (uint8_t)(v * 255.0f);
             }
-
-            // Combine color contrast + saliency, softly suppressing the very top status bar zone
-            float topSuppress = (yNorm < 0.08f) ? (yNorm / 0.08f) : 1.0f;
-            float combined = (colorScore * 0.72f + salScore * 0.48f) * topSuppress;
-            if (combined > 1.0f) combined = 1.0f;
-            mask[y * w + x] = (uint8_t)(combined * 255.0f);
         }
     }
 
     free(rgba);
+    free(edge);
+    free(isBg);
+    free(queue);
     if (saliencyBuf) free(saliencyBuf);
 
     *outMask = mask;
@@ -495,6 +807,8 @@ static BOOL CDRunUniversalSaliencyColorMask(CGImageRef cgImg, uint8_t **outMask,
     *outH = h;
     return YES;
 }
+
+#pragma mark - Adaptive Accent, Contour Profile & Open Background Map
 
 static UIColor *CDExtractAdaptiveAccentColor(CGImageRef cgImg) {
     uint8_t pixels[16 * 16 * 4];
@@ -507,7 +821,6 @@ static UIColor *CDExtractAdaptiveAccentColor(CGImageRef cgImg) {
     CGContextDrawImage(ctx, CGRectMake(0, 0, 16, 16), cgImg);
     CGContextRelease(ctx);
 
-    // Pick a vibrant, bright pastel tint derived from the wallpaper's average hue
     double rSum = 0, gSum = 0, bSum = 0;
     for (int i = 0; i < 256; i++) {
         rSum += pixels[i * 4 + 0];
@@ -522,25 +835,27 @@ static UIColor *CDExtractAdaptiveAccentColor(CGImageRef cgImg) {
     UIColor *avg = [UIColor colorWithRed:r green:g blue:b alpha:1.0];
     [avg getHue:&h saturation:&s brightness:&br alpha:&a];
 
-    // Lift brightness & soften saturation so clock stays crisp and readable over any background
     return [UIColor colorWithHue:h
                       saturation:MIN(0.45, MAX(0.18, s))
                       brightness:MAX(0.92, br)
                            alpha:1.0];
 }
 
-static NSArray<NSNumber *> *CDComputeTopContourProfile(const uint8_t *mask,
-                                                       size_t w,
-                                                       size_t h,
-                                                       uint8_t threshold,
-                                                       CGFloat *outMinY) {
+static void CDAnalyzeBackgroundAndContour(const uint8_t *mask,
+                                          size_t w,
+                                          size_t h,
+                                          uint8_t threshold,
+                                          CDWallpaperAnalysisResult *res) {
     const NSUInteger kSamples = 128;
     double rawY[kSamples];
     double minFound = 1.0;
 
-    size_t startRow = (size_t)(h * 0.07);
-    size_t endRow = (size_t)(h * 0.88);
+    size_t startRow = (size_t)(h * 0.06);
+    size_t endRow = (size_t)(h * 0.90);
     if (endRow > h) endRow = h;
+
+    double topWeightedXSum = 0.0;
+    double topWeightSum = 0.0;
 
     for (NSUInteger i = 0; i < kSamples; i++) {
         size_t x = (size_t)(((double)i + 0.5) / (double)kSamples * (double)w);
@@ -563,24 +878,65 @@ static NSArray<NSNumber *> *CDComputeTopContourProfile(const uint8_t *mask,
         if (foundY < minFound) minFound = foundY;
     }
 
-    // Smooth with a 5-tap moving average so adjacent digits flow organically along the object contour
+    // Smooth ONLY valid object columns with a 5-tap median/average, preserving open background (1.0) boundaries cleanly!
+    double smoothY[kSamples];
     NSMutableArray<NSNumber *> *profile = [NSMutableArray arrayWithCapacity:kSamples];
     for (NSUInteger i = 0; i < kSamples; i++) {
-        double sum = 0.0;
-        NSInteger count = 0;
-        for (NSInteger k = -2; k <= 2; k++) {
-            NSInteger idx = (NSInteger)i + k;
-            if (idx >= 0 && idx < (NSInteger)kSamples) {
-                sum += rawY[idx];
-                count++;
+        if (rawY[i] >= 0.95) {
+            smoothY[i] = 1.0;
+        } else {
+            double sum = 0.0;
+            NSInteger count = 0;
+            for (NSInteger k = -2; k <= 2; k++) {
+                NSInteger idx = (NSInteger)i + k;
+                if (idx >= 0 && idx < (NSInteger)kSamples && rawY[idx] < 0.95) {
+                    sum += rawY[idx];
+                    count++;
+                }
             }
+            smoothY[i] = (count > 0) ? (sum / (double)count) : rawY[i];
         }
-        [profile addObject:@(count > 0 ? (sum / (double)count) : 1.0)];
+        [profile addObject:@(smoothY[i])];
+
+        // Compute center of mass of the object's crown (within 0.14 of minFound)
+        if (smoothY[i] < 0.95 && smoothY[i] <= minFound + 0.14) {
+            double weight = 1.0 - (smoothY[i] - minFound);
+            topWeightedXSum += ((double)i / (double)kSamples) * weight;
+            topWeightSum += weight;
+        }
     }
 
-    if (outMinY) *outMinY = (CGFloat)minFound;
-    return [profile copy];
+    // Compute largest open background rectangle in upper 62% of screen (y in [0.08 .. 0.62])
+    // Helps Pixel Stacked & Pixel Minimal styles sit cleanly in pure background!
+    double bestArea = 0.0;
+    CGRect bestRect = CGRectMake(0.06, 0.08, 0.88, MAX(0.18, minFound - 0.08));
+    for (NSUInteger left = 4; left < kSamples - 24; left += 4) {
+        double minColH = 0.62;
+        for (NSUInteger right = left + 20; right < kSamples - 4; right += 4) {
+            for (NSUInteger c = right - 4; c <= right; c++) {
+                double cap = MIN(0.62, smoothY[c]);
+                if (cap < minColH) minColH = cap;
+            }
+            double rectH = minColH - 0.08;
+            double rectW = (double)(right - left) / (double)kSamples;
+            if (rectH >= 0.16 && rectW >= 0.30) {
+                double area = rectW * rectH;
+                if (area > bestArea) {
+                    bestArea = area;
+                    bestRect = CGRectMake((double)left / (double)kSamples, 0.08, rectW, rectH);
+                }
+            }
+        }
+    }
+
+    res.contourTopY = [profile copy];
+    res.subjectTopMinY = (CGFloat)minFound;
+    res.subjectCenterX = (topWeightSum > 0.001) ? (CGFloat)(topWeightedXSum / topWeightSum) : 0.5;
+    res.openBackgroundBottomY = (CGFloat)MIN(0.55, MAX(0.18, minFound));
+    res.bestBackgroundRect = bestRect;
 }
+
+#pragma mark - Cutout Compositing (Guaranteed Top-Down Orientation Match!)
 
 - (UIImage *)_buildCutoutImageFromWallpaper:(UIImage *)wallpaper
                                   maskBytes:(const uint8_t *)maskBytes
@@ -590,9 +946,10 @@ static NSArray<NSNumber *> *CDComputeTopContourProfile(const uint8_t *mask,
                                     feather:(CGFloat)feather {
     if (!wallpaper.CGImage || !maskBytes || maskW == 0 || maskH == 0) return nil;
 
-    // Apply soft threshold ramp based on sensitivity (0.10..0.90)
+    // For binary masks (0 / 255) from flood-fill, threshold = 0.5 works cleanly;
+    // for soft neural masks (Vision), sensitivity tunes edge tightness.
     float threshold = 1.0f - (float)sensitivity;
-    float rampHalf = 0.06f;
+    float rampHalf = 0.05f;
 
     uint8_t *alphaMask = (uint8_t *)malloc(maskW * maskH);
     if (!alphaMask) return nil;
@@ -602,40 +959,39 @@ static NSArray<NSNumber *> *CDComputeTopContourProfile(const uint8_t *mask,
         float t = (v - (threshold - rampHalf)) / (2.0f * rampHalf);
         if (t < 0.0f) t = 0.0f;
         if (t > 1.0f) t = 1.0f;
-        // Smoothstep
         t = t * t * (3.0f - 2.0f * t);
         alphaMask[i] = (uint8_t)(t * 255.0f);
     }
 
-    NSData *maskData = [NSData dataWithBytesNoCopy:alphaMask length:maskW * maskH freeWhenDone:YES];
+    // Build a top-down CGImageRef from alphaMask so CIImage orientation matches wallpaper.CGImage 100% identically!
     CGColorSpaceRef grayCS = CGColorSpaceCreateDeviceGray();
-    CIImage *maskCI = [CIImage imageWithBitmapData:maskData
-                                       bytesPerRow:maskW
-                                              size:CGSizeMake(maskW, maskH)
-                                            format:kCIFormatR8
-                                        colorSpace:grayCS];
+    CGContextRef maskCtx = CGBitmapContextCreate(alphaMask, maskW, maskH, 8, maskW, grayCS, kCGImageAlphaNone);
     CGColorSpaceRelease(grayCS);
+    if (!maskCtx) {
+        free(alphaMask);
+        return nil;
+    }
+    CGImageRef maskCG = CGBitmapContextCreateImage(maskCtx);
+    CGContextRelease(maskCtx);
+    free(alphaMask);
+    if (!maskCG) return nil;
 
-    // Flip mask vertically because CoreImage origin is bottom-left while bitmap rows are top-down
-    maskCI = [maskCI imageByApplyingTransform:CGAffineTransformMakeScale(1.0, -1.0)];
-    maskCI = [maskCI imageByApplyingTransform:CGAffineTransformMakeTranslation(0.0, (CGFloat)maskH)];
+    CIImage *maskCI = [[CIImage alloc] initWithCGImage:maskCG];
+    CGImageRelease(maskCG);
 
     CIImage *wallCI = [[CIImage alloc] initWithCGImage:wallpaper.CGImage];
     CGSize wallSize = wallCI.extent.size;
     if (wallSize.width <= 0 || wallSize.height <= 0) return nil;
 
-    // Scale mask to match wallpaper size
     CGFloat sx = wallSize.width / (CGFloat)maskW;
     CGFloat sy = wallSize.height / (CGFloat)maskH;
     maskCI = [maskCI imageByApplyingTransform:CGAffineTransformMakeScale(sx, sy)];
 
-    // Apply optional feathering blur for silky anti-aliased edges
     if (feather > 0.1) {
         maskCI = [[maskCI imageByClampingToExtent] imageByApplyingGaussianBlurWithSigma:feather];
         maskCI = [maskCI imageByCroppingToRect:wallCI.extent];
     }
 
-    // Blend wallpaper over transparent background using mask
     CIImage *clearBG = [CIImage imageWithColor:[CIColor colorWithRed:0 green:0 blue:0 alpha:0]];
     clearBG = [clearBG imageByCroppingToRect:wallCI.extent];
 
@@ -671,7 +1027,6 @@ static NSArray<NSNumber *> *CDComputeTopContourProfile(const uint8_t *mask,
     CGFloat feather = prefs.depthFeather;
     CGRect screenBounds = UIScreen.mainScreen.bounds;
     CGFloat screenScale = UIScreen.mainScreen.scale;
-    // Target analysis/overlay resolution capped around ~900px tall for crisp Retina edges + low RAM
     CGFloat targetH = MIN(screenBounds.size.height * screenScale, 1280.0);
     CGFloat aspect = screenBounds.size.width / MAX(1.0, screenBounds.size.height);
     CGSize targetSize = CGSizeMake(round(targetH * aspect), round(targetH));
@@ -703,6 +1058,9 @@ static NSArray<NSNumber *> *CDComputeTopContourProfile(const uint8_t *mask,
             res.contourTopY = @[];
             res.hasValidSubject = NO;
             res.subjectTopMinY = 1.0;
+            res.subjectCenterX = 0.5;
+            res.openBackgroundBottomY = 0.45;
+            res.bestBackgroundRect = CGRectMake(0.06, 0.08, 0.88, 0.36);
 
             if (rawWall) {
                 UIImage *cropped = CDAspectFillCropImage(rawWall, targetSize);
@@ -713,23 +1071,23 @@ static NSArray<NSNumber *> *CDComputeTopContourProfile(const uint8_t *mask,
                     size_t maskW = 0, maskH = 0;
                     uint8_t threshByte = (uint8_t)MAX(15, MIN(240, (int)((1.0 - sensitivity) * 255.0)));
 
-                    // Try Engine 1 (iOS 17+ Subject Lift)
+                    // Engine 1 (iOS 17+ Neural Subject Lift)
                     BOOL gotMask = CDRunIOS17ForegroundMask(cropped.CGImage, &maskBytes, &maskW, &maskH);
                     if (gotMask) {
                         CGFloat cov = CDMaskCoverageRatio(maskBytes, maskW, maskH, threshByte);
-                        if (cov < 0.015 || cov > 0.94) {
+                        if (cov < 0.02 || cov > 0.90) {
                             free(maskBytes);
                             maskBytes = NULL;
                             gotMask = NO;
                         }
                     }
 
-                    // Try Engine 2 (iOS 15-16 Person Segmentation)
+                    // Engine 2 (iOS 15-16 Person Segmentation for real human photos)
                     if (!gotMask) {
                         gotMask = CDRunPersonSegmentationMask(cropped.CGImage, &maskBytes, &maskW, &maskH);
                         if (gotMask) {
                             CGFloat cov = CDMaskCoverageRatio(maskBytes, maskW, maskH, threshByte);
-                            if (cov < 0.015 || cov > 0.94) {
+                            if (cov < 0.03 || cov > 0.90) {
                                 free(maskBytes);
                                 maskBytes = NULL;
                                 gotMask = NO;
@@ -737,17 +1095,19 @@ static NSArray<NSNumber *> *CDComputeTopContourProfile(const uint8_t *mask,
                         }
                     }
 
-                    // Try Engine 3 (Universal Saliency + Background Contrast for non-human subjects on iOS 15-16)
+                    // Engine 3 (True Border-Background Flood-Fill + Edge Barrier + Main Subject Component)
                     if (!gotMask) {
-                        gotMask = CDRunUniversalSaliencyColorMask(cropped.CGImage, &maskBytes, &maskW, &maskH);
+                        gotMask = CDRunBackgroundAwareSubjectMask(cropped.CGImage, sensitivity, &maskBytes, &maskW, &maskH);
+                        if (gotMask) {
+                            // Binary/clean mask from Engine 3 uses midpoint threshold
+                            threshByte = 128;
+                        }
                     }
 
                     if (gotMask && maskBytes && maskW > 0 && maskH > 0) {
                         CGFloat cov = CDMaskCoverageRatio(maskBytes, maskW, maskH, threshByte);
-                        if (cov >= 0.01 && cov <= 0.94) {
-                            CGFloat minY = 1.0;
-                            res.contourTopY = CDComputeTopContourProfile(maskBytes, maskW, maskH, threshByte, &minY);
-                            res.subjectTopMinY = minY;
+                        if (cov >= 0.015 && cov <= 0.92) {
+                            CDAnalyzeBackgroundAndContour(maskBytes, maskW, maskH, threshByte, res);
                             res.hasValidSubject = YES;
                             res.foregroundCutoutImage = [self _buildCutoutImageFromWallpaper:cropped
                                                                                    maskBytes:maskBytes

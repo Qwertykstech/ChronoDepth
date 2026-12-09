@@ -74,7 +74,7 @@ static NSString *const kCDCustomWallpaperPath = @"/var/mobile/Library/Preference
 
     UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(20.0, 20.0, width - 72.0, 34.0)];
     titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    titleLabel.text = @"ChronoDepth 2.0";
+    titleLabel.text = @"ChronoDepth 2.1";
     titleLabel.textColor = [UIColor whiteColor];
     titleLabel.font = [UIFont systemFontOfSize:27.0 weight:UIFontWeightBold];
 
