@@ -114,7 +114,7 @@ jobs:
                 "views": [
                   {
                     "class": "DepictionHeaderView",
-                    "title": "ChronoDepth 2.0",
+                    "title": "ChronoDepth 0.3",
                     "useBoldText": true
                   },
                   {
@@ -127,7 +127,7 @@ jobs:
                   {
                     "class": "DepictionTableTextView",
                     "title": "Версия",
-                    "text": "2.0.0"
+                    "text": "0.3"
                   },
                   {
                     "class": "DepictionTableTextView",
