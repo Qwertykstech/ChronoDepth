@@ -609,16 +609,13 @@ static void CDPaintPathInRect(CGContextRef ctx,
     }
 }
 
-#pragma mark - Style 2: Google Pixel Stacked (17 / 45)
+#pragma mark - Style 2: Google Pixel Stacked (17 / 45 — Large & Centered!)
 
 - (void)_drawPixelStackedInContext:(CGContextRef)ctx prefs:(CDPrefs *)prefs color:(UIColor *)clockColor {
     CGFloat W = CGRectGetWidth(self.bounds);
     CGFloat H = CGRectGetHeight(self.bounds);
     CGFloat uiScale = [self _uiScale];
     CGFloat safeTop = [self _safeTopInset];
-
-    CDWallpaperAnalysisResult *res = self.analysisResult;
-    BOOL hasSubject = res.hasValidSubject;
 
     if (prefs.showDate && self.currentDateString.length > 0) {
         CGRect dateRect = CGRectMake(24.0 * uiScale, safeTop + 6.0 * uiScale, W - 48.0 * uiScale, 22.0 * uiScale);
@@ -631,52 +628,38 @@ static void CDPaintPathInRect(CGContextRef ctx,
                shadowStrength:prefs.shadowStrength];
     }
 
-    CGFloat weight = MAX(0.15, prefs.fontWeight);
-    UIFont *font = CDMakeClockFont(150.0, weight, YES);
+    // Large, bold rounded Google Pixel stacked digits
+    CGFloat weight = MAX(0.18, prefs.fontWeight);
+    UIFont *font = CDMakeClockFont(215.0, weight, YES);
 
     CGRect hBounds = CGRectZero, mBounds = CGRectZero;
     CGPathRef hPath = CDCreateNormalizedVectorPathForString(self.currentHourString, font, &hBounds);
     CGPathRef mPath = CDCreateNormalizedVectorPathForString(self.currentMinuteString, font, &mBounds);
 
     CGFloat scale = prefs.clockScale * uiScale;
-    CGFloat stretchY = MAX(0.75, MIN(1.45, prefs.clockHeight * 0.60));
+    CGFloat stretchY = MAX(0.75, MIN(1.45, prefs.clockHeight * 0.62));
 
     CGFloat hW = hBounds.size.width * scale;
     CGFloat hH = hBounds.size.height * scale * stretchY;
     CGFloat mW = mBounds.size.width * scale;
     CGFloat mH = mBounds.size.height * scale * stretchY;
-    CGFloat lineGap = 14.0 * scale;
-    CGFloat totalH = hH + lineGap + mH;
 
-    CGFloat centerX = W * 0.5;
-    CGFloat startY = H * 0.18;
-
-    if (hasSubject && prefs.contourEnabled && prefs.contourStrength > 0.01) {
-        CGRect bg = res.bestBackgroundRect;
-        CGFloat bgMidX = CGRectGetMidX(bg) * W;
-        CGFloat bgMinY = MAX(safeTop + 32.0 * uiScale, CGRectGetMinY(bg) * H);
-        CGFloat bgMaxY = CGRectGetMaxY(bg) * H - prefs.contourGap * uiScale;
-        CGFloat availH = MAX(100.0 * uiScale, bgMaxY - bgMinY);
-
-        if (totalH > availH * 1.12) {
-            CGFloat fitRatio = MAX(0.60, (availH * 1.12) / totalH);
-            CGFloat blendedFit = 1.0 - (1.0 - fitRatio) * prefs.contourStrength;
-            hW *= blendedFit; hH *= blendedFit;
-            mW *= blendedFit; mH *= blendedFit;
-            lineGap *= blendedFit;
-            totalH = hH + lineGap + mH;
-        }
-
-        CGFloat halfMaxW = MAX(hW, mW) * 0.5 + 16.0 * uiScale;
-        bgMidX = MAX(halfMaxW, MIN(W - halfMaxW, bgMidX));
-        CGFloat targetY = bgMinY + MAX(0.0, (availH - totalH) * 0.35);
-
-        centerX = centerX * (1.0 - prefs.contourStrength) + bgMidX * prefs.contourStrength;
-        startY = startY * (1.0 - prefs.contourStrength) + targetY * prefs.contourStrength;
+    // Keep total width within comfortable margins on screen
+    CGFloat maxAllowedW = W * 0.76 * prefs.clockScale;
+    CGFloat widest = MAX(hW, mW);
+    if (widest > maxAllowedW && widest > 1.0) {
+        CGFloat fit = maxAllowedW / widest;
+        hW *= fit; hH *= fit;
+        mW *= fit; mH *= fit;
     }
 
-    startY = MAX(safeTop + 28.0 * uiScale, MIN(H * 0.72 - totalH, startY + prefs.offsetY * uiScale));
-    centerX += prefs.offsetX * uiScale;
+    CGFloat lineGap = 16.0 * scale;
+    CGFloat totalH = hH + lineGap + mH;
+
+    // Strictly centered horizontally and centered in the visual middle of the Lock Screen
+    CGFloat centerX = (W * 0.5) + prefs.offsetX * uiScale;
+    CGFloat startY = ((H - totalH) * 0.42) + prefs.offsetY * uiScale;
+    startY = MAX(safeTop + 26.0 * uiScale, MIN(H - totalH - 44.0 * uiScale, startY));
 
     CGRect hRect = CGRectMake(centerX - hW * 0.5, startY, hW, hH);
     CGRect mRect = CGRectMake(centerX - mW * 0.5, startY + hH + lineGap, mW, mH);
