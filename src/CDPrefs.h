@@ -43,6 +43,21 @@ typedef NS_ENUM(NSInteger, CDLayerPriority) {
     CDLayerPriorityClockAboveSubject = 1  // Clock above subject
 };
 
+typedef NS_ENUM(NSInteger, CDShadeTheme) {
+    CDShadeThemePeach = 0,     // Soft peach pink (Android 15/16 Photo 1)
+    CDShadeThemeLavender = 1,  // Periwinkle lavender (Pixel Photo 2)
+    CDShadeThemeMint = 2,      // Soft mint green
+    CDShadeThemeSand = 3,      // Warm gold sand
+    CDShadeThemeSky = 4,       // Soft sky blue
+    CDShadeThemeAdaptive = 5   // Material You adaptive from wallpaper
+};
+
+typedef NS_ENUM(NSInteger, CDShadeBackdrop) {
+    CDShadeBackdropOLED = 0,     // Pure black OLED (Photo 1)
+    CDShadeBackdropGraphite = 1, // Deep charcoal graphite (Photo 2)
+    CDShadeBackdropGlass = 2     // Translucent dark blur glass
+};
+
 @interface CDPrefs : NSObject
 
 @property (nonatomic, assign, readonly) BOOL enabled;
@@ -77,10 +92,22 @@ typedef NS_ENUM(NSInteger, CDLayerPriority) {
 @property (nonatomic, assign, readonly) CDLayerPriority layerPriority;
 @property (nonatomic, assign, readonly) BOOL useCustomWallpaperImage;
 
+// Lock Screen Notifications
+@property (nonatomic, assign, readonly) BOOL hideLockScreenNotifications;
+@property (nonatomic, assign, readonly) BOOL hideNoNotificationsText;
+
+// Pixel Material You Control Center Shade
+@property (nonatomic, assign, readonly) BOOL pixelControlCenterEnabled;
+@property (nonatomic, assign, readonly) CDShadeTheme shadeTheme;
+@property (nonatomic, assign, readonly) CDShadeBackdrop shadeBackdrop;
+@property (nonatomic, assign, readonly) BOOL shadeShowQuickRow;
+
 + (instancetype)sharedPrefs;
 - (void)reload;
 - (void)startObservingDarwinNotifications;
 
 - (UIColor *)resolvedClockColorWithAdaptiveAccent:(UIColor *)adaptiveColor;
+- (UIColor *)resolvedShadeAccentWithAdaptiveAccent:(UIColor *)adaptiveColor;
+- (UIColor *)resolvedShadeInactiveTileColor;
 
 @end

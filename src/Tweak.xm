@@ -5,6 +5,8 @@
 #import "CDPrivateHeaders.h"
 #import "CDWallpaperAnalyzer.h"
 #import "CDCustomClockView.h"
+#import "CDPixelShadeView.h"
+#import <objc/message.h>
 
 // ============================================================================
 // Stage Container View (hosts Custom Clock + Universal Vision Depth Cutout)
@@ -82,9 +84,13 @@ static NSHashTable *gStockTimeViews = nil;
 static NSHashTable *gStockDisplayViews = nil;
 static NSHashTable *gIOS15DateViews = nil;
 static NSHashTable *gNativeDepthViews = nil;
+static NSHashTable *gNotifHintViews = nil;
+static NSHashTable *gNotifListViews = nil;
+static NSHashTable *gControlCenterVCs = nil;
 
 static const void *kCDStageViewKey = &kCDStageViewKey;
 static const void *kCDApplyingStockHideKey = &kCDApplyingStockHideKey;
+static const void *kCDPixelShadeKey = &kCDPixelShadeKey;
 
 static void CDInitRegistries(void) {
     static dispatch_once_t onceToken;
@@ -94,7 +100,26 @@ static void CDInitRegistries(void) {
         gStockDisplayViews = [NSHashTable weakObjectsHashTable];
         gIOS15DateViews = [NSHashTable weakObjectsHashTable];
         gNativeDepthViews = [NSHashTable weakObjectsHashTable];
+        gNotifHintViews = [NSHashTable weakObjectsHashTable];
+        gNotifListViews = [NSHashTable weakObjectsHashTable];
+        gControlCenterVCs = [NSHashTable weakObjectsHashTable];
     });
+}
+
+static BOOL CDIsDeviceUILocked(void) {
+    Class lsm = NSClassFromString(@"SBLockScreenManager");
+    SEL sharedSel = NSSelectorFromString(@"sharedInstance");
+    if (!lsm || ![lsm respondsToSelector:sharedSel]) return YES;
+    @try {
+        typedef id (*SharedIMP)(id, SEL);
+        id inst = ((SharedIMP)objc_msgSend)(lsm, sharedSel);
+        SEL lockedSel = NSSelectorFromString(@"isUILocked");
+        if (inst && [inst respondsToSelector:lockedSel]) {
+            typedef BOOL (*BoolIMP)(id, SEL);
+            return ((BoolIMP)objc_msgSend)(inst, lockedSel);
+        }
+    } @catch (NSException *ex) {}
+    return YES;
 }
 
 static BOOL CDIsFlagSet(id obj, const void *key) {
@@ -146,6 +171,15 @@ static void CDRefreshAll(BOOL forceRescan) {
         if ([cs respondsToSelector:@selector(cd_refreshStageForceScan:)]) {
             [cs cd_refreshStageForceScan:forceRescan];
         }
+    }
+    for (NCNotificationListSectionRevealHintView *hv in [gNotifHintViews allObjects]) {
+        if ([hv respondsToSelector:@selector(cd_applyHintVisibility)]) [hv cd_applyHintVisibility];
+    }
+    for (NCNotificationListView *nv in [gNotifListViews allObjects]) {
+        if ([nv respondsToSelector:@selector(cd_applyNotificationVisibility)]) [nv cd_applyNotificationVisibility];
+    }
+    for (CCUIModularControlCenterOverlayViewController *cc in [gControlCenterVCs allObjects]) {
+        if ([cc respondsToSelector:@selector(cd_applyPixelShade)]) [cc cd_applyPixelShade];
     }
 }
 
@@ -459,6 +493,187 @@ static BOOL CDShouldSuppressNativeDepth(void) {
 %end
 
 // ============================================================================
+// Group 5: Lock Screen Notifications & "No older notifications" Hiding
+// ============================================================================
+
+static BOOL CDShouldHideNoNotifHint(void) {
+    CDPrefs *p = [CDPrefs sharedPrefs];
+    if (!p.enabled) return NO;
+    return p.hideNoNotificationsText || (p.hideLockScreenNotifications && CDIsDeviceUILocked());
+}
+
+static BOOL CDShouldHideLockNotifList(void) {
+    CDPrefs *p = [CDPrefs sharedPrefs];
+    if (!p.enabled || !p.hideLockScreenNotifications) return NO;
+    return CDIsDeviceUILocked();
+}
+
+%group LockScreenNotifications
+
+%hook NCNotificationListSectionRevealHintView
+
+- (void)didMoveToWindow {
+    %orig;
+    CDInitRegistries();
+    [gNotifHintViews addObject:self];
+    [self cd_applyHintVisibility];
+}
+
+- (void)layoutSubviews {
+    %orig;
+    [self cd_applyHintVisibility];
+}
+
+- (void)setHidden:(BOOL)hidden {
+    if (!CDIsFlagSet(self, kCDApplyingStockHideKey) && CDShouldHideNoNotifHint()) {
+        %orig(YES);
+        return;
+    }
+    %orig;
+}
+
+- (void)setAlpha:(CGFloat)alpha {
+    if (!CDIsFlagSet(self, kCDApplyingStockHideKey) && CDShouldHideNoNotifHint()) {
+        %orig(0.0);
+        return;
+    }
+    %orig;
+}
+
+%new
+- (void)cd_applyHintVisibility {
+    CDApplyStockViewHidden(self, CDShouldHideNoNotifHint());
+}
+
+%end
+
+%hook NCNotificationListView
+
+- (void)didMoveToWindow {
+    %orig;
+    CDInitRegistries();
+    [gNotifListViews addObject:self];
+    [self cd_applyNotificationVisibility];
+}
+
+- (void)layoutSubviews {
+    %orig;
+    [self cd_applyNotificationVisibility];
+}
+
+- (void)setHidden:(BOOL)hidden {
+    if (!CDIsFlagSet(self, kCDApplyingStockHideKey) && CDShouldHideLockNotifList()) {
+        %orig(YES);
+        return;
+    }
+    %orig;
+}
+
+- (void)setAlpha:(CGFloat)alpha {
+    if (!CDIsFlagSet(self, kCDApplyingStockHideKey) && CDShouldHideLockNotifList()) {
+        %orig(0.0);
+        return;
+    }
+    %orig;
+}
+
+%new
+- (void)cd_applyNotificationVisibility {
+    CDApplyStockViewHidden(self, CDShouldHideLockNotifList());
+}
+
+%end
+
+%end
+
+// ============================================================================
+// Group 6: Pixel Material You Control Center Shade (iOS 15–17)
+// ============================================================================
+
+%group PixelControlCenter
+
+%hook CCUIModularControlCenterOverlayViewController
+
+- (void)viewDidLoad {
+    %orig;
+    CDInitRegistries();
+    [gControlCenterVCs addObject:self];
+    [self cd_applyPixelShade];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    CDInitRegistries();
+    [gControlCenterVCs addObject:self];
+    [self cd_applyPixelShade];
+}
+
+- (void)viewDidLayoutSubviews {
+    %orig;
+    CDPixelShadeView *shade = objc_getAssociatedObject(self, kCDPixelShadeKey);
+    if (shade && !shade.hidden) {
+        shade.frame = self.view.bounds;
+        [self.view bringSubviewToFront:shade];
+    }
+}
+
+%new
+- (void)cd_applyPixelShade {
+    CDPrefs *prefs = [CDPrefs sharedPrefs];
+    BOOL active = prefs.enabled && prefs.pixelControlCenterEnabled;
+
+    CDPixelShadeView *shade = objc_getAssociatedObject(self, kCDPixelShadeKey);
+    if (active) {
+        if (!shade) {
+            shade = [[CDPixelShadeView alloc] initWithFrame:self.view.bounds];
+            shade.onRequestDismiss = ^{
+                Class ccc = NSClassFromString(@"SBControlCenterController");
+                SEL sharedSel = NSSelectorFromString(@"sharedInstance");
+                if (ccc && [ccc respondsToSelector:sharedSel]) {
+                    @try {
+                        typedef id (*SharedIMP)(id, SEL);
+                        id inst = ((SharedIMP)objc_msgSend)(ccc, sharedSel);
+                        SEL disSel = NSSelectorFromString(@"dismissAnimated:");
+                        if (inst && [inst respondsToSelector:disSel]) {
+                            typedef void (*DisIMP)(id, SEL, BOOL);
+                            ((DisIMP)objc_msgSend)(inst, disSel, YES);
+                        }
+                    } @catch (NSException *ex) {}
+                }
+            };
+            objc_setAssociatedObject(self, kCDPixelShadeKey, shade, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [self.view addSubview:shade];
+        } else if (shade.superview != self.view) {
+            [self.view addSubview:shade];
+        }
+
+        // Hide stock Apple Control Center modules cleanly while Pixel Shade is active
+        for (UIView *sub in self.view.subviews) {
+            if (sub != shade) {
+                sub.hidden = YES;
+            }
+        }
+        shade.hidden = NO;
+        shade.frame = self.view.bounds;
+        [self.view bringSubviewToFront:shade];
+        [shade refreshState];
+    } else {
+        if (shade) {
+            shade.hidden = YES;
+        }
+        for (UIView *sub in self.view.subviews) {
+            if (sub != shade) {
+                sub.hidden = NO;
+            }
+        }
+    }
+}
+
+%end
+
+%end
+
+// ============================================================================
 // Constructor
 // ============================================================================
 
@@ -516,6 +731,13 @@ static BOOL CDShouldSuppressNativeDepth(void) {
         if (objc_getClass("CSWallpaperFloatingLayerContainerView") != nil ||
             objc_getClass("PBUIPosterFloatingView") != nil) {
             %init(SuppressNativeDepth);
+        }
+        if (objc_getClass("NCNotificationListSectionRevealHintView") != nil ||
+            objc_getClass("NCNotificationListView") != nil) {
+            %init(LockScreenNotifications);
+        }
+        if (objc_getClass("CCUIModularControlCenterOverlayViewController") != nil) {
+            %init(PixelControlCenter);
         }
     }
 }

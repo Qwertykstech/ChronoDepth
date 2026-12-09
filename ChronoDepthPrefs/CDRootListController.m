@@ -359,6 +359,12 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
 @property (nonatomic, strong) UISwitch *depthEnabledSwitch;
 @property (nonatomic, strong) UISwitch *customPhotoSwitch;
 @property (nonatomic, strong) UISwitch *contourEnabledSwitch;
+@property (nonatomic, strong) UISwitch *hideLockNotifsSwitch;
+@property (nonatomic, strong) UISwitch *hideNoNotifHintSwitch;
+@property (nonatomic, strong) UISwitch *pixelShadeSwitch;
+@property (nonatomic, strong) UISwitch *shadeQuickRowSwitch;
+@property (nonatomic, strong) UISegmentedControl *shadeBackdropControl;
+@property (nonatomic, strong) NSArray<UIButton *> *shadeThemeButtons;
 
 @property (nonatomic, strong) NSMutableDictionary<NSString *, CDMaterialSliderRow *> *sliders;
 
@@ -578,24 +584,30 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     sheetCard.translatesAutoresizingMaskIntoConstraints = NO;
     [content addSubview:sheetCard];
 
-    // Pill Tabs Row (Цвет | Размер | Глубина | Контур) — matching reference screenshot!
+    // Scrollable Pill Tabs Row (Цвет | Размер | Глубина | Контур | Шторка)
+    UIScrollView *tabsScroll = [[UIScrollView alloc] init];
+    tabsScroll.showsHorizontalScrollIndicator = NO;
+    tabsScroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [sheetCard addSubview:tabsScroll];
+
     UIStackView *tabsStack = [[UIStackView alloc] init];
     tabsStack.axis = UILayoutConstraintAxisHorizontal;
-    tabsStack.distribution = UIStackViewDistributionFillEqually;
+    tabsStack.distribution = UIStackViewDistributionFillProportionally;
     tabsStack.spacing = 6.0;
     tabsStack.translatesAutoresizingMaskIntoConstraints = NO;
-    [sheetCard addSubview:tabsStack];
+    [tabsScroll addSubview:tabsStack];
 
     NSArray<NSString *> *tabTitles = @[
         [self cd_loc:@"TAB_COLOR" fallback:@"Цвет"],
         [self cd_loc:@"TAB_SIZE" fallback:@"Размер"],
         [self cd_loc:@"TAB_DEPTH" fallback:@"Глубина"],
-        [self cd_loc:@"TAB_CONTOUR" fallback:@"Контур"]
+        [self cd_loc:@"TAB_CONTOUR" fallback:@"Контур"],
+        [self cd_loc:@"TAB_SHADE" fallback:@"Шторка"]
     ];
     NSMutableArray<UIButton *> *tabBtns = [NSMutableArray array];
-    for (NSInteger i = 0; i < 4; i++) {
+    for (NSInteger i = 0; i < (NSInteger)tabTitles.count; i++) {
         UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
-        [btn setTitle:tabTitles[i] forState:UIControlStateNormal];
+        [btn setTitle:[NSString stringWithFormat:@"   %@   ", tabTitles[(NSUInteger)i]] forState:UIControlStateNormal];
         btn.titleLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
         btn.layer.cornerRadius = 16.0;
         btn.tag = i;
@@ -613,7 +625,8 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     UIView *sizePanel = [self _buildSizeTabPanel];
     UIView *depthPanel = [self _buildDepthTabPanel];
     UIView *contourPanel = [self _buildContourTabPanel];
-    self.tabPanels = @[ colorPanel, sizePanel, depthPanel, contourPanel ];
+    UIView *shadePanel = [self _buildShadeTabPanel];
+    self.tabPanels = @[ colorPanel, sizePanel, depthPanel, contourPanel, shadePanel ];
 
     NSMutableArray<NSLayoutConstraint *> *botConstraints = [NSMutableArray array];
     for (UIView *p in self.tabPanels) {
@@ -635,12 +648,18 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
         [sheetCard.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-12.0],
         [sheetCard.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-24.0],
 
-        [tabsStack.topAnchor constraintEqualToAnchor:sheetCard.topAnchor constant:14.0],
-        [tabsStack.leadingAnchor constraintEqualToAnchor:sheetCard.leadingAnchor constant:14.0],
-        [tabsStack.trailingAnchor constraintEqualToAnchor:sheetCard.trailingAnchor constant:-14.0],
-        [tabsStack.heightAnchor constraintEqualToConstant:34.0],
+        [tabsScroll.topAnchor constraintEqualToAnchor:sheetCard.topAnchor constant:14.0],
+        [tabsScroll.leadingAnchor constraintEqualToAnchor:sheetCard.leadingAnchor constant:14.0],
+        [tabsScroll.trailingAnchor constraintEqualToAnchor:sheetCard.trailingAnchor constant:-14.0],
+        [tabsScroll.heightAnchor constraintEqualToConstant:34.0],
 
-        [panelHost.topAnchor constraintEqualToAnchor:tabsStack.bottomAnchor constant:16.0],
+        [tabsStack.topAnchor constraintEqualToAnchor:tabsScroll.topAnchor],
+        [tabsStack.bottomAnchor constraintEqualToAnchor:tabsScroll.bottomAnchor],
+        [tabsStack.leadingAnchor constraintEqualToAnchor:tabsScroll.leadingAnchor],
+        [tabsStack.trailingAnchor constraintEqualToAnchor:tabsScroll.trailingAnchor],
+        [tabsStack.heightAnchor constraintEqualToAnchor:tabsScroll.heightAnchor],
+
+        [panelHost.topAnchor constraintEqualToAnchor:tabsScroll.bottomAnchor constant:16.0],
         [panelHost.leadingAnchor constraintEqualToAnchor:sheetCard.leadingAnchor constant:16.0],
         [panelHost.trailingAnchor constraintEqualToAnchor:sheetCard.trailingAnchor constant:-16.0],
         [panelHost.bottomAnchor constraintEqualToAnchor:sheetCard.bottomAnchor constant:-18.0]
@@ -972,6 +991,130 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     return stack;
 }
 
+#pragma mark - Tab 4: Pixel Control Center Shade & Lock Screen Notifications
+
+- (UIView *)_buildShadeTabPanel {
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 12.0;
+
+    UILabel *notifHeader = [[UILabel alloc] init];
+    notifHeader.text = @"Экран блокировки";
+    notifHeader.textColor = [UIColor colorWithRed:0.66 green:0.78 blue:1.0 alpha:1.0];
+    notifHeader.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightBold];
+    [stack addArrangedSubview:notifHeader];
+
+    UISwitch *hideNotifSw = nil;
+    [stack addArrangedSubview:[self _makeSwitchRowWithTitle:@"Скрыть уведомления на экране блокировки"
+                                                  outSwitch:&hideNotifSw
+                                                     action:@selector(_hideLockNotifsChanged:)]];
+    self.hideLockNotifsSwitch = hideNotifSw;
+
+    UISwitch *hideHintSw = nil;
+    [stack addArrangedSubview:[self _makeSwitchRowWithTitle:@"Скрыть «Нет старых уведомлений»"
+                                                  outSwitch:&hideHintSw
+                                                     action:@selector(_hideNoNotifHintChanged:)]];
+    self.hideNoNotifHintSwitch = hideHintSw;
+
+    UIView *sep = [[UIView alloc] init];
+    sep.backgroundColor = [UIColor colorWithWhite:0.24 alpha:1.0];
+    sep.translatesAutoresizingMaskIntoConstraints = NO;
+    [sep.heightAnchor constraintEqualToConstant:1.0].active = YES;
+    [stack addArrangedSubview:sep];
+
+    UILabel *shadeHeader = [[UILabel alloc] init];
+    shadeHeader.text = @"Пиксельная шторка (Пункт управления)";
+    shadeHeader.textColor = [UIColor colorWithRed:0.66 green:0.78 blue:1.0 alpha:1.0];
+    shadeHeader.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightBold];
+    [stack addArrangedSubview:shadeHeader];
+
+    UISwitch *shadeSw = nil;
+    [stack addArrangedSubview:[self _makeSwitchRowWithTitle:@"Включить шторку Pixel Material You"
+                                                  outSwitch:&shadeSw
+                                                     action:@selector(_pixelShadeChanged:)]];
+    self.pixelShadeSwitch = shadeSw;
+
+    // Circular shade theme palette (Peach Photo 1, Lavender Photo 2, Mint, Sand, Sky, Adaptive)
+    UIScrollView *themeScroll = [[UIScrollView alloc] init];
+    themeScroll.showsHorizontalScrollIndicator = NO;
+    themeScroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [themeScroll.heightAnchor constraintEqualToConstant:58.0].active = YES;
+
+    UIStackView *themeRow = [[UIStackView alloc] init];
+    themeRow.axis = UILayoutConstraintAxisHorizontal;
+    themeRow.spacing = 12.0;
+    themeRow.alignment = UIStackViewAlignmentCenter;
+    themeRow.translatesAutoresizingMaskIntoConstraints = NO;
+    [themeScroll addSubview:themeRow];
+    [NSLayoutConstraint activateConstraints:@[
+        [themeRow.topAnchor constraintEqualToAnchor:themeScroll.topAnchor],
+        [themeRow.bottomAnchor constraintEqualToAnchor:themeScroll.bottomAnchor],
+        [themeRow.leadingAnchor constraintEqualToAnchor:themeScroll.leadingAnchor constant:2.0],
+        [themeRow.trailingAnchor constraintEqualToAnchor:themeScroll.trailingAnchor constant:-2.0],
+        [themeRow.heightAnchor constraintEqualToAnchor:themeScroll.heightAnchor]
+    ]];
+
+    NSArray<UIColor *> *shadeColors = @[
+        [UIColor colorWithRed:0.98 green:0.85 blue:0.84 alpha:1.0], // 0 Peach (Photo 1)
+        [UIColor colorWithRed:0.78 green:0.80 blue:1.00 alpha:1.0], // 1 Lavender (Photo 2)
+        [UIColor colorWithRed:0.72 green:0.95 blue:0.85 alpha:1.0], // 2 Mint
+        [UIColor colorWithRed:0.99 green:0.89 blue:0.72 alpha:1.0], // 3 Sand
+        [UIColor colorWithRed:0.73 green:0.89 blue:1.00 alpha:1.0], // 4 Sky
+        [UIColor colorWithRed:0.65 green:0.70 blue:0.78 alpha:1.0]  // 5 Adaptive
+    ];
+    NSMutableArray<UIButton *> *themeBtns = [NSMutableArray array];
+    for (NSInteger i = 0; i < (NSInteger)shadeColors.count; i++) {
+        UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
+        btn.tag = i;
+        btn.layer.cornerRadius = 15.0;
+        btn.layer.borderWidth = 2.0;
+        btn.layer.borderColor = [UIColor clearColor].CGColor;
+        btn.translatesAutoresizingMaskIntoConstraints = NO;
+        [btn.widthAnchor constraintEqualToConstant:48.0].active = YES;
+        [btn.heightAnchor constraintEqualToConstant:48.0].active = YES;
+        [btn addTarget:self action:@selector(_shadeThemeTapped:) forControlEvents:UIControlEventTouchUpInside];
+
+        UIView *c = [[UIView alloc] initWithFrame:CGRectMake(6, 6, 36, 36)];
+        c.layer.cornerRadius = 18.0;
+        c.layer.masksToBounds = YES;
+        c.backgroundColor = shadeColors[(NSUInteger)i];
+        c.userInteractionEnabled = NO;
+        [btn addSubview:c];
+
+        if (i == CDShadeThemeAdaptive) {
+            UIView *topHalf = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 36, 18)];
+            topHalf.backgroundColor = [UIColor whiteColor];
+            UIView *botLeft = [[UIView alloc] initWithFrame:CGRectMake(0, 18, 18, 18)];
+            botLeft.backgroundColor = [UIColor colorWithRed:0.98 green:0.85 blue:0.84 alpha:1.0];
+            UIView *botRight = [[UIView alloc] initWithFrame:CGRectMake(18, 18, 18, 18)];
+            botRight.backgroundColor = [UIColor colorWithRed:0.78 green:0.80 blue:1.00 alpha:1.0];
+            [c addSubview:topHalf];
+            [c addSubview:botLeft];
+            [c addSubview:botRight];
+        }
+
+        [themeRow addArrangedSubview:btn];
+        [themeBtns addObject:btn];
+    }
+    self.shadeThemeButtons = themeBtns;
+    [stack addArrangedSubview:themeScroll];
+
+    self.shadeBackdropControl = [[UISegmentedControl alloc] initWithItems:@[ @"OLED", @"Графит", @"Стекло" ]];
+    self.shadeBackdropControl.selectedSegmentTintColor = [UIColor whiteColor];
+    [self.shadeBackdropControl setTitleTextAttributes:@{ NSForegroundColorAttributeName: [UIColor blackColor] } forState:UIControlStateSelected];
+    [self.shadeBackdropControl setTitleTextAttributes:@{ NSForegroundColorAttributeName: [UIColor colorWithWhite:0.78 alpha:1.0] } forState:UIControlStateNormal];
+    [self.shadeBackdropControl addTarget:self action:@selector(_shadeBackdropChanged:) forControlEvents:UIControlEventValueChanged];
+    [stack addArrangedSubview:self.shadeBackdropControl];
+
+    UISwitch *quickSw = nil;
+    [stack addArrangedSubview:[self _makeSwitchRowWithTitle:@"Нижний ряд круглых кнопок"
+                                                  outSwitch:&quickSw
+                                                     action:@selector(_shadeQuickRowChanged:)]];
+    self.shadeQuickRowSwitch = quickSw;
+
+    return stack;
+}
+
 #pragma mark - Carousel Layout & Synchronization
 
 - (CGFloat)_cardWidth { return 164.0; }
@@ -1067,6 +1210,11 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     self.depthEnabledSwitch.on = p.universalDepthEnabled;
     self.customPhotoSwitch.on = p.useCustomWallpaperImage;
     self.contourEnabledSwitch.on = p.contourEnabled;
+    self.hideLockNotifsSwitch.on = p.hideLockScreenNotifications;
+    self.hideNoNotifHintSwitch.on = p.hideNoNotificationsText;
+    self.pixelShadeSwitch.on = p.pixelControlCenterEnabled;
+    self.shadeQuickRowSwitch.on = p.shadeShowQuickRow;
+    self.shadeBackdropControl.selectedSegmentIndex = (NSInteger)p.shadeBackdrop;
 
     [self.sliders[@"clockOpacity"] setSliderValue:(float)p.clockOpacity];
     [self.sliders[@"shadowStrength"] setSliderValue:(float)p.shadowStrength];
@@ -1082,6 +1230,16 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     [self.sliders[@"contourGap"] setSliderValue:(float)p.contourGap];
 
     [self _updateColorSwatchSelection];
+    [self _updateShadeThemeSelection];
+}
+
+- (void)_updateShadeThemeSelection {
+    NSInteger activeTheme = (NSInteger)[CDPrefs sharedPrefs].shadeTheme;
+    for (UIButton *b in self.shadeThemeButtons) {
+        BOOL sel = (b.tag == activeTheme);
+        b.layer.borderColor = sel ? [UIColor whiteColor].CGColor : [UIColor clearColor].CGColor;
+        b.backgroundColor = sel ? [UIColor colorWithWhite:1.0 alpha:0.10] : [UIColor clearColor];
+    }
 }
 
 - (void)_updateColorSwatchSelection {
@@ -1127,6 +1285,15 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
 - (void)_depthEnabledChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"universalDepthEnabled" notifyRescan:NO]; }
 - (void)_customPhotoChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"useCustomWallpaperImage" notifyRescan:YES]; }
 - (void)_contourEnabledChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"contourEnabled" notifyRescan:NO]; }
+- (void)_hideLockNotifsChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"hideLockScreenNotifications" notifyRescan:NO]; }
+- (void)_hideNoNotifHintChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"hideNoNotificationsText" notifyRescan:NO]; }
+- (void)_pixelShadeChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"pixelControlCenterEnabled" notifyRescan:NO]; }
+- (void)_shadeQuickRowChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"shadeShowQuickRow" notifyRescan:NO]; }
+- (void)_shadeBackdropChanged:(UISegmentedControl *)sc { [self _setPrefValue:@(sc.selectedSegmentIndex) forKey:@"shadeBackdrop" notifyRescan:NO]; }
+- (void)_shadeThemeTapped:(UIButton *)btn {
+    [self _setPrefValue:@(btn.tag) forKey:@"shadeTheme" notifyRescan:NO];
+    [self _updateShadeThemeSelection];
+}
 
 - (void)_colorSwatchTapped:(UIButton *)btn {
     if (btn.tag == CDColorPresetCustomHex) {
@@ -1135,6 +1302,16 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     }
     [self _setPrefValue:@(btn.tag) forKey:@"colorPreset" notifyRescan:NO];
     [self _updateColorSwatchSelection];
+    [self _updateShadeThemeSelection];
+}
+
+- (void)_updateShadeThemeSelection {
+    NSInteger activeTheme = (NSInteger)[CDPrefs sharedPrefs].shadeTheme;
+    for (UIButton *b in self.shadeThemeButtons) {
+        BOOL sel = (b.tag == activeTheme);
+        b.layer.borderColor = sel ? [UIColor whiteColor].CGColor : [UIColor clearColor].CGColor;
+        b.backgroundColor = sel ? [UIColor colorWithWhite:1.0 alpha:0.10] : [UIColor clearColor];
+    }
 }
 
 - (void)_promptCustomHexColor {
@@ -1232,7 +1409,9 @@ didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> 
             @"colorPreset", @"customHexColor", @"clockOpacity", @"shadowStrength",
             @"contourEnabled", @"contourStrength", @"contourGap",
             @"universalDepthEnabled", @"depthOpacity", @"depthSensitivity", @"depthFeather",
-            @"layerPriority", @"useCustomWallpaperImage"
+            @"layerPriority", @"useCustomWallpaperImage",
+            @"hideLockScreenNotifications", @"hideNoNotificationsText",
+            @"pixelControlCenterEnabled", @"shadeTheme", @"shadeBackdrop", @"shadeShowQuickRow"
         ];
         for (NSString *k in keys) {
             CFPreferencesSetAppValue((__bridge CFStringRef)k, NULL, (__bridge CFStringRef)kCDPrefsDomain);

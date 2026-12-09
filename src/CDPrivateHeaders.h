@@ -53,3 +53,23 @@
 @interface PBUIPosterFloatingView : UIView
 - (void)cd_applyNativeDepthSuppression;
 @end
+
+// ============================================================================
+// Lock Screen Notifications & Empty Hint Views (iOS 15–17)
+// ============================================================================
+
+@interface NCNotificationListSectionRevealHintView : UIView
+- (void)cd_applyHintVisibility;
+@end
+
+@interface NCNotificationListView : UIView
+- (void)cd_applyNotificationVisibility;
+@end
+
+// ============================================================================
+// Control Center Overlay (iOS 15–17)
+// ============================================================================
+
+@interface CCUIModularControlCenterOverlayViewController : UIViewController
+- (void)cd_applyPixelShade;
+@end

@@ -3,6 +3,7 @@
 "TAB_SIZE" = "Size";
 "TAB_DEPTH" = "Depth";
 "TAB_CONTOUR" = "Contour";
+"TAB_SHADE" = "Shade";
 
 "SECTION_GENERAL" = "General";
 "FOOTER_GENERAL" = "Completely hides Apple's stock Lock Screen clock and date, replacing them with the ChronoDepth vector engine. Tap any slider value badge to enter an exact number.";

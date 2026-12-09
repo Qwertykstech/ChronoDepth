@@ -86,6 +86,14 @@ static void CDDarwinPrefsChangedCallback(CFNotificationCenterRef center,
 @property (nonatomic, assign, readwrite) CDLayerPriority layerPriority;
 @property (nonatomic, assign, readwrite) BOOL useCustomWallpaperImage;
 
+@property (nonatomic, assign, readwrite) BOOL hideLockScreenNotifications;
+@property (nonatomic, assign, readwrite) BOOL hideNoNotificationsText;
+
+@property (nonatomic, assign, readwrite) BOOL pixelControlCenterEnabled;
+@property (nonatomic, assign, readwrite) CDShadeTheme shadeTheme;
+@property (nonatomic, assign, readwrite) CDShadeBackdrop shadeBackdrop;
+@property (nonatomic, assign, readwrite) BOOL shadeShowQuickRow;
+
 @property (nonatomic, assign) BOOL observing;
 @end
 
@@ -180,6 +188,14 @@ static void CDDarwinPrefsChangedCallback(CFNotificationCenterRef center,
     self.depthFeather = [self _floatForKey:@"depthFeather" defaultValue:1.5 min:0.0 max:6.0 dict:dict];
     self.layerPriority = (CDLayerPriority)[self _intForKey:@"layerPriority" defaultValue:CDLayerPrioritySubjectAboveClock dict:dict];
     self.useCustomWallpaperImage = [self _boolForKey:@"useCustomWallpaperImage" defaultValue:NO dict:dict];
+
+    self.hideLockScreenNotifications = [self _boolForKey:@"hideLockScreenNotifications" defaultValue:NO dict:dict];
+    self.hideNoNotificationsText = [self _boolForKey:@"hideNoNotificationsText" defaultValue:YES dict:dict];
+
+    self.pixelControlCenterEnabled = [self _boolForKey:@"pixelControlCenterEnabled" defaultValue:YES dict:dict];
+    self.shadeTheme = (CDShadeTheme)[self _intForKey:@"shadeTheme" defaultValue:CDShadeThemePeach dict:dict];
+    self.shadeBackdrop = (CDShadeBackdrop)[self _intForKey:@"shadeBackdrop" defaultValue:CDShadeBackdropOLED dict:dict];
+    self.shadeShowQuickRow = [self _boolForKey:@"shadeShowQuickRow" defaultValue:YES dict:dict];
 }
 
 - (void)startObservingDarwinNotifications {
@@ -224,6 +240,31 @@ static void CDDarwinPrefsChangedCallback(CFNotificationCenterRef center,
         default:
             return [UIColor whiteColor];
     }
+}
+
+- (UIColor *)resolvedShadeAccentWithAdaptiveAccent:(UIColor *)adaptiveColor {
+    switch (self.shadeTheme) {
+        case CDShadeThemeLavender:
+            return [UIColor colorWithRed:0.78 green:0.80 blue:1.00 alpha:1.0]; // Periwinkle Pixel Photo 2
+        case CDShadeThemeMint:
+            return [UIColor colorWithRed:0.72 green:0.95 blue:0.85 alpha:1.0];
+        case CDShadeThemeSand:
+            return [UIColor colorWithRed:0.99 green:0.89 blue:0.72 alpha:1.0];
+        case CDShadeThemeSky:
+            return [UIColor colorWithRed:0.73 green:0.89 blue:1.00 alpha:1.0];
+        case CDShadeThemeAdaptive:
+            return adaptiveColor ?: [UIColor colorWithRed:0.98 green:0.85 blue:0.85 alpha:1.0];
+        case CDShadeThemePeach:
+        default:
+            return [UIColor colorWithRed:0.98 green:0.85 blue:0.84 alpha:1.0]; // Soft Peach Photo 1
+    }
+}
+
+- (UIColor *)resolvedShadeInactiveTileColor {
+    if (self.shadeTheme == CDShadeThemePeach) {
+        return [UIColor colorWithRed:0.17 green:0.14 blue:0.14 alpha:1.0]; // Warm dark cocoa tile (Photo 1)
+    }
+    return [UIColor colorWithRed:0.16 green:0.17 blue:0.20 alpha:1.0]; // Cool dark slate tile (Photo 2)
 }
 
 @end
