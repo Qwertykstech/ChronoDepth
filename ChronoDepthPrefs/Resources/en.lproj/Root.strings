@@ -1,4 +1,8 @@
 "HEADER_SUBTITLE" = "Custom Clock Styles, Object Contour & Universal Depth";
+"TAB_COLOR" = "Color";
+"TAB_SIZE" = "Size";
+"TAB_DEPTH" = "Depth";
+"TAB_CONTOUR" = "Contour";
 
 "SECTION_GENERAL" = "General";
 "FOOTER_GENERAL" = "Completely hides Apple's stock Lock Screen clock and date, replacing them with the ChronoDepth vector engine. Tap any slider value badge to enter an exact number.";

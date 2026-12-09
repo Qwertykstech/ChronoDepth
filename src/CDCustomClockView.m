@@ -26,6 +26,8 @@
         self.userInteractionEnabled = NO;
         self.contentMode = UIViewContentModeRedraw;
         self.contentScaleFactor = UIScreen.mainScreen.scale;
+        _overrideClockStyle = -1;
+        _previewMode = NO;
 
         _hour24Formatter = [[NSDateFormatter alloc] init];
         _hour24Formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
@@ -65,6 +67,11 @@
 
 - (void)setAnalysisResult:(CDWallpaperAnalysisResult *)analysisResult {
     _analysisResult = analysisResult;
+    [self setNeedsDisplay];
+}
+
+- (void)setOverrideClockStyle:(NSInteger)overrideClockStyle {
+    _overrideClockStyle = overrideClockStyle;
     [self setNeedsDisplay];
 }
 
@@ -205,6 +212,17 @@ static CGPathRef CDCreateNormalizedVectorPathForString(NSString *text, UIFont *f
     return finalPath;
 }
 
+/// Custom One UI tubular pill-shaped stacked colon path (distinctive vertical capsule dots!)
+static CGPathRef CDCreatePillColonPath(CGRect *outBounds) {
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGRect topDot = CGRectMake(0.0, 0.0, 12.0, 22.0);
+    CGRect botDot = CGRectMake(0.0, 34.0, 12.0, 22.0);
+    CGPathAddRoundedRect(path, NULL, topDot, 6.0, 6.0);
+    CGPathAddRoundedRect(path, NULL, botDot, 6.0, 6.0);
+    if (outBounds) *outBounds = CGRectMake(0.0, 0.0, 12.0, 56.0);
+    return path;
+}
+
 static void CDPaintPathInRect(CGContextRef ctx,
                               CGPathRef path,
                               CGRect pathBounds,
@@ -212,7 +230,8 @@ static void CDPaintPathInRect(CGContextRef ctx,
                               UIColor *tintColor,
                               CDMaterialStyle material,
                               CGFloat opacity,
-                              CGFloat shadowStrength) {
+                              CGFloat shadowStrength,
+                              CGFloat uiScale) {
     if (!path || pathBounds.size.width <= 0.1 || pathBounds.size.height <= 0.1 ||
         targetRect.size.width <= 0.1 || targetRect.size.height <= 0.1) {
         return;
@@ -233,8 +252,8 @@ static void CDPaintPathInRect(CGContextRef ctx,
 
     if (shadowStrength > 0.01) {
         CGContextSetShadowWithColor(ctx,
-                                    CGSizeMake(0.0, 4.0),
-                                    14.0 * shadowStrength + 4.0,
+                                    CGSizeMake(0.0, 3.5 * uiScale),
+                                    (12.0 * shadowStrength + 3.0) * uiScale,
                                     [[UIColor blackColor] colorWithAlphaComponent:0.45 * shadowStrength].CGColor);
     }
 
@@ -255,10 +274,10 @@ static void CDPaintPathInRect(CGContextRef ctx,
         CGFloat topB = b * 0.45 + 0.55;
 
         NSArray *colors = @[
-            (__bridge id)[UIColor colorWithRed:topR green:topG blue:topB alpha:0.86 * opacity].CGColor,
-            (__bridge id)[UIColor colorWithRed:r    green:g    blue:b    alpha:0.46 * opacity].CGColor,
-            (__bridge id)[UIColor colorWithRed:r    green:g    blue:b    alpha:0.30 * opacity].CGColor,
-            (__bridge id)[UIColor colorWithRed:topR green:topG blue:topB alpha:0.64 * opacity].CGColor
+            (__bridge id)[UIColor colorWithRed:topR green:topG blue:topB alpha:0.88 * opacity].CGColor,
+            (__bridge id)[UIColor colorWithRed:r    green:g    blue:b    alpha:0.45 * opacity].CGColor,
+            (__bridge id)[UIColor colorWithRed:r    green:g    blue:b    alpha:0.28 * opacity].CGColor,
+            (__bridge id)[UIColor colorWithRed:topR green:topG blue:topB alpha:0.65 * opacity].CGColor
         ];
         CGFloat locs[4] = { 0.0, 0.28, 0.72, 1.0 };
         CGGradientRef grad = CGGradientCreateWithColors(cs, (__bridge CFArrayRef)colors, locs);
@@ -271,14 +290,14 @@ static void CDPaintPathInRect(CGContextRef ctx,
 
         NSArray *sheenColors = @[
             (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.0].CGColor,
-            (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.32 * opacity].CGColor,
+            (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.34 * opacity].CGColor,
             (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.0].CGColor
         ];
         CGFloat sheenLocs[3] = { 0.0, 0.5, 1.0 };
         CGGradientRef sheenGrad = CGGradientCreateWithColors(cs, (__bridge CFArrayRef)sheenColors, sheenLocs);
         if (sheenGrad) {
-            CGPoint p1 = CGPointMake(CGRectGetMinX(targetRect), CGRectGetMinY(targetRect) + targetRect.size.height * 0.15);
-            CGPoint p2 = CGPointMake(CGRectGetMaxX(targetRect), CGRectGetMinY(targetRect) + targetRect.size.height * 0.55);
+            CGPoint p1 = CGPointMake(CGRectGetMinX(targetRect), CGRectGetMinY(targetRect) + targetRect.size.height * 0.14);
+            CGPoint p2 = CGPointMake(CGRectGetMaxX(targetRect), CGRectGetMinY(targetRect) + targetRect.size.height * 0.56);
             CGContextDrawLinearGradient(ctx, sheenGrad, p1, p2, 0);
             CGGradientRelease(sheenGrad);
         }
@@ -286,9 +305,9 @@ static void CDPaintPathInRect(CGContextRef ctx,
         CGContextRestoreGState(ctx);
 
         CGContextAddPath(ctx, fittedPath);
-        CGContextSetLineWidth(ctx, 1.35);
+        CGContextSetLineWidth(ctx, MAX(0.7, 1.35 * uiScale));
         CGContextSetLineJoin(ctx, kCGLineJoinRound);
-        CGContextSetStrokeColorWithColor(ctx, [UIColor colorWithRed:topR green:topG blue:topB alpha:0.68 * opacity].CGColor);
+        CGContextSetStrokeColorWithColor(ctx, [UIColor colorWithRed:topR green:topG blue:topB alpha:0.70 * opacity].CGColor);
         CGContextStrokePath(ctx);
     } else {
         CGContextAddPath(ctx, fittedPath);
@@ -302,8 +321,6 @@ static void CDPaintPathInRect(CGContextRef ctx,
 
 #pragma mark - Background vs Object Geometry Sampling
 
-/// Samples the true top edge of the detected object across [minX .. maxX] in view coordinates.
-/// Returns YES if an object exists beneath this horizontal span, or NO if the span is pure open background.
 - (BOOL)_sampleObjectTopYForSpanMinX:(CGFloat)minX maxX:(CGFloat)maxX outY:(CGFloat *)outY {
     CDWallpaperAnalysisResult *res = self.analysisResult;
     if (!res || !res.hasValidSubject || res.contourTopY.count == 0) {
@@ -321,7 +338,6 @@ static void CDPaintPathInRect(CGContextRef ctx,
     if (idxEnd >= (NSInteger)count) idxEnd = (NSInteger)count - 1;
     if (idxEnd < idxStart) idxEnd = idxStart;
 
-    // Require at least 25% of columns in this digit's span to hit the object (ignores 1px fringe touches)
     NSInteger hitCount = 0;
     NSInteger spanLen = idxEnd - idxStart + 1;
     CGFloat minNormY = 1.0;
@@ -341,7 +357,6 @@ static void CDPaintPathInRect(CGContextRef ctx,
     return YES;
 }
 
-/// Average normalized open-background depth (0..1) in a horizontal fraction range [x0 .. x1].
 - (CGFloat)_openBackgroundDepthBetweenNormX0:(CGFloat)x0 x1:(CGFloat)x1 {
     CDWallpaperAnalysisResult *res = self.analysisResult;
     if (!res || !res.hasValidSubject || res.contourTopY.count == 0) return 0.55;
@@ -361,7 +376,18 @@ static void CDPaintPathInRect(CGContextRef ctx,
     return (n > 0) ? (CGFloat)(sum / (double)n) : 0.55;
 }
 
-#pragma mark - Drawing Layouts (ALL 4 Styles Background & Object Aware!)
+- (CGFloat)_uiScale {
+    CGFloat w = CGRectGetWidth(self.bounds);
+    return MAX(0.32, w / 390.0);
+}
+
+- (CGFloat)_safeTopInset {
+    CGFloat H = CGRectGetHeight(self.bounds);
+    if (self.previewMode) {
+        return MAX(12.0, H * 0.065);
+    }
+    return MAX(28.0, self.safeAreaInsets.top + 8.0);
+}
 
 - (void)_drawDateString:(NSString *)dateText
                  inRect:(CGRect)rect
@@ -390,40 +416,90 @@ static void CDPaintPathInRect(CGContextRef ctx,
     [dateText drawInRect:rect withAttributes:attrs];
 }
 
-/// Style 0 (iOS 26 Tall) & Style 1 (One UI Adaptive Object Contour)
-- (void)_drawSegmentedRowInContext:(CGContextRef)ctx
-                          adaptive:(BOOL)isAdaptiveStyle
-                             prefs:(CDPrefs *)prefs
-                             color:(UIColor *)clockColor {
+#pragma mark - Style 0: iOS 26 Tall Liquid Glass (Uniform Majestic Edge-to-Edge Digits!)
+
+- (void)_drawIOS26TallInContext:(CGContextRef)ctx prefs:(CDPrefs *)prefs color:(UIColor *)clockColor {
     CGFloat W = CGRectGetWidth(self.bounds);
     CGFloat H = CGRectGetHeight(self.bounds);
-    CGFloat safeTop = MAX(28.0, self.safeAreaInsets.top + 8.0);
+    CGFloat uiScale = [self _uiScale];
+    CGFloat safeTop = [self _safeTopInset];
+
+    CGFloat topY = safeTop + 8.0 * uiScale + prefs.offsetY * uiScale;
+
+    if (prefs.showDate && self.currentDateString.length > 0) {
+        CGFloat dateH = 24.0 * uiScale;
+        CGRect dateRect = CGRectMake(16.0 * uiScale + prefs.offsetX * uiScale, topY, W - 32.0 * uiScale, dateH);
+        [self _drawDateString:self.currentDateString
+                       inRect:dateRect
+                    alignment:NSTextAlignmentCenter
+                     fontSize:18.0 * uiScale
+                        color:clockColor
+                      opacity:prefs.clockOpacity
+               shadowStrength:prefs.shadowStrength];
+        topY += dateH + 8.0 * uiScale;
+    }
+
+    // Crisp geometric SF Pro Display sans (NOT rounded!) — ALL 4 digits uniform majestic height!
+    NSString *timeStr = [NSString stringWithFormat:@"%@:%@", self.currentHourString, self.currentMinuteString];
+    UIFont *font = CDMakeClockFont(160.0, prefs.fontWeight, NO);
+
+    CGRect tBounds = CGRectZero;
+    CGPathRef path = CDCreateNormalizedVectorPathForString(timeStr, font, &tBounds);
+    if (!path) return;
+
+    CGFloat targetW = (W - 28.0 * uiScale) * prefs.clockScale;
+    CGFloat baseH = 128.0 * uiScale * prefs.clockScale * prefs.clockHeight;
+
+    // Background-aware height cap so uniform iOS 26 clock sits naturally over the horizon/subject
+    if (self.analysisResult.hasValidSubject) {
+        CGFloat subjectTopY = self.analysisResult.subjectTopMinY * H;
+        // Let iOS 26 tall clock overlap just cleanly behind the upper silhouette (for classic iOS 26 depth look!)
+        CGFloat naturalDepthBottom = subjectTopY + 75.0 * uiScale;
+        CGFloat maxNaturalH = MAX(88.0 * uiScale, naturalDepthBottom - topY);
+        if (prefs.contourEnabled && baseH > maxNaturalH) {
+            baseH = baseH * (1.0 - 0.55 * prefs.contourStrength) + maxNaturalH * (0.55 * prefs.contourStrength);
+        }
+    }
+    baseH = MIN(H * 0.54, MAX(60.0 * uiScale, baseH));
+
+    CGFloat drawX = (W - targetW) * 0.5 + prefs.offsetX * uiScale;
+    CGRect targetRect = CGRectMake(drawX, topY, targetW, baseH);
+
+    CDPaintPathInRect(ctx, path, tBounds, targetRect, clockColor, prefs.materialStyle, prefs.clockOpacity, prefs.shadowStrength, uiScale);
+    CGPathRelease(path);
+}
+
+#pragma mark - Style 1: One UI Adaptive Object Contour (Tubular Rounded Digits Wrapping Around Subject!)
+
+- (void)_drawOneUIAdaptiveContourInContext:(CGContextRef)ctx prefs:(CDPrefs *)prefs color:(UIColor *)clockColor {
+    CGFloat W = CGRectGetWidth(self.bounds);
+    CGFloat H = CGRectGetHeight(self.bounds);
+    CGFloat uiScale = [self _uiScale];
+    CGFloat safeTop = [self _safeTopInset];
 
     CDWallpaperAnalysisResult *res = self.analysisResult;
     BOOL hasSubject = res.hasValidSubject;
     BOOL useContour = prefs.contourEnabled && (prefs.contourStrength > 0.01);
 
-    CGFloat topY = safeTop + (isAdaptiveStyle ? 12.0 : 8.0) + prefs.offsetY;
-    CGFloat dateHeight = 0.0;
+    CGFloat sideMargin = 26.0 * uiScale;
+    CGFloat topY = safeTop + 14.0 * uiScale + prefs.offsetY * uiScale;
 
+    // Distinctive One UI compact top-left date
     if (prefs.showDate && self.currentDateString.length > 0) {
-        dateHeight = 26.0;
-        CGFloat dateMargin = isAdaptiveStyle ? 28.0 : 20.0;
-        NSTextAlignment align = isAdaptiveStyle ? NSTextAlignmentLeft : NSTextAlignmentCenter;
-        CGRect dateRect = CGRectMake(dateMargin + prefs.offsetX, topY, W - dateMargin * 2.0, dateHeight);
+        CGFloat dateH = 24.0 * uiScale;
+        CGRect dateRect = CGRectMake(sideMargin + prefs.offsetX * uiScale, topY, W - sideMargin * 2.0, dateH);
         [self _drawDateString:self.currentDateString
                        inRect:dateRect
-                    alignment:align
-                     fontSize:(isAdaptiveStyle ? 19.0 : 18.0)
+                    alignment:NSTextAlignmentLeft
+                     fontSize:19.0 * uiScale
                         color:clockColor
                       opacity:prefs.clockOpacity
                shadowStrength:prefs.shadowStrength];
-        topY += dateHeight + 8.0;
+        topY += dateH + 10.0 * uiScale;
     }
 
     NSString *hStr = self.currentHourString.length == 2 ? self.currentHourString : @"12";
     NSString *mStr = self.currentMinuteString.length == 2 ? self.currentMinuteString : @"00";
-
     NSArray<NSString *> *glyphChars = @[
         [hStr substringWithRange:NSMakeRange(0, 1)],
         [hStr substringWithRange:NSMakeRange(1, 1)],
@@ -432,67 +508,56 @@ static void CDPaintPathInRect(CGContextRef ctx,
         [mStr substringWithRange:NSMakeRange(1, 1)]
     ];
 
-    BOOL rounded = isAdaptiveStyle;
-    UIFont *font = CDMakeClockFont(140.0, prefs.fontWeight, rounded);
+    // Distinctive sleek condensed rounded monoline typography (Spider-Man / One UI 8 style!)
+    CGFloat sleekWeight = MAX(-0.65, MIN(0.45, prefs.fontWeight - 0.18));
+    UIFont *font = CDMakeClockFont(140.0, sleekWeight, YES);
 
     CGPathRef paths[5] = { NULL, NULL, NULL, NULL, NULL };
     CGRect pBounds[5];
     CGFloat totalNaturalWidth = 0.0;
 
     for (int i = 0; i < 5; i++) {
-        paths[i] = CDCreateNormalizedVectorPathForString(glyphChars[i], font, &pBounds[i]);
-        CGFloat slotW = pBounds[i].size.width;
-        if (i == 2) slotW = MAX(slotW, 18.0);
-        else slotW = MAX(slotW, 42.0);
+        if (i == 2) {
+            paths[i] = CDCreatePillColonPath(&pBounds[i]);
+        } else {
+            paths[i] = CDCreateNormalizedVectorPathForString(glyphChars[i], font, &pBounds[i]);
+        }
+        CGFloat slotW = (i == 2) ? 18.0 : MAX(pBounds[i].size.width * 0.80, 36.0);
         totalNaturalWidth += slotW;
     }
 
-    CGFloat sidePadding = isAdaptiveStyle ? 26.0 : 18.0;
-    CGFloat maxRowWidth = (W - sidePadding * 2.0) * prefs.clockScale;
-    if (isAdaptiveStyle) {
-        maxRowWidth *= 0.86;
-    }
-    CGFloat glyphGap = (isAdaptiveStyle ? 10.0 : 6.0) * prefs.clockScale;
-    CGFloat availableForGlyphs = MAX(80.0, maxRowWidth - glyphGap * 4.0);
+    // Narrower condensed horizontal footprint (~74% of screen width) so digits look genuinely tall & tubular!
+    CGFloat maxRowWidth = (W - sideMargin * 2.0) * 0.78 * prefs.clockScale;
+    CGFloat glyphGap = 11.0 * uiScale * prefs.clockScale;
+    CGFloat availableForGlyphs = MAX(60.0 * uiScale, maxRowWidth - glyphGap * 4.0);
     CGFloat xScale = availableForGlyphs / MAX(1.0, totalNaturalWidth);
 
-    // Center row (or in Adaptive style, gently align toward the object's top crown so digits frame it symmetrically!)
-    CGFloat defaultStartX = isAdaptiveStyle ? sidePadding : (W - maxRowWidth) * 0.5;
-    if (isAdaptiveStyle && hasSubject && useContour) {
-        CGFloat crownCenterX = res.subjectCenterX * W;
-        CGFloat centeredOverCrown = crownCenterX - maxRowWidth * 0.5;
-        centeredOverCrown = MAX(18.0, MIN(W - maxRowWidth - 18.0, centeredOverCrown));
-        defaultStartX = defaultStartX * (1.0 - 0.65 * prefs.contourStrength) + centeredOverCrown * (0.65 * prefs.contourStrength);
+    // Horizontally align right over the subject's crown so flanking digits wrap BOTH sides of the object!
+    CGFloat startX = sideMargin;
+    if (hasSubject && useContour) {
+        CGFloat crownX = res.subjectCenterX * W;
+        CGFloat alignedX = crownX - maxRowWidth * 0.5;
+        alignedX = MAX(18.0 * uiScale, MIN(W - maxRowWidth - 18.0 * uiScale, alignedX));
+        startX = startX * (1.0 - 0.75 * prefs.contourStrength) + alignedX * (0.75 * prefs.contourStrength);
     }
-    CGFloat startX = defaultStartX + prefs.offsetX;
+    startX += prefs.offsetX * uiScale;
 
-    // Base digit height respects the true open background space above the object
-    CGFloat baseDigitH = (isAdaptiveStyle ? 108.0 : 118.0) * prefs.clockScale * prefs.clockHeight;
-    if (hasSubject) {
-        CGFloat openBgH = MAX(72.0, (res.openBackgroundBottomY * H) - topY);
-        // Keep uncontoured height balanced relative to the background space instead of blindly filling the whole screen
-        CGFloat bgAwareCap = openBgH + 85.0 * prefs.clockScale;
-        if (baseDigitH > bgAwareCap && useContour) {
-            baseDigitH = baseDigitH * 0.45 + bgAwareCap * 0.55;
-        }
-    }
+    CGFloat baseDigitH = 104.0 * uiScale * prefs.clockScale * prefs.clockHeight;
+    CGFloat minDigitH = MAX(42.0 * uiScale, baseDigitH * 0.34);
+    CGFloat maxDigitH = MIN(H * 0.46, baseDigitH * 1.40);
 
-    CGFloat minDigitH = MAX(52.0, MIN(76.0, baseDigitH * 0.42));
-    CGFloat maxDigitH = MIN(H * 0.48, baseDigitH * 1.28);
-
-    // Precompute X spans for each of the 5 slots
     CGFloat slotX[5], slotW[5];
     CGFloat cursorX = startX;
     for (int i = 0; i < 5; i++) {
-        CGFloat natW = (i == 2) ? MAX(pBounds[i].size.width, 18.0) : MAX(pBounds[i].size.width, 42.0);
+        CGFloat natW = (i == 2) ? 18.0 : MAX(pBounds[i].size.width * 0.80, 36.0);
         slotW[i] = natW * xScale;
         slotX[i] = cursorX;
         cursorX += slotW[i] + glyphGap;
     }
 
-    // Determine per-digit height using the TRUE background vs object contour!
     CGFloat targetH[5];
-    CGFloat subjectCrownY = hasSubject ? (res.subjectTopMinY * H) : (topY + baseDigitH);
+    CGFloat archYOffset[5] = { 0, 0, 0, 0, 0 };
+    CGFloat subjectCrownY = hasSubject ? (res.subjectTopMinY * H) : (topY + baseDigitH * 0.75);
 
     for (int i = 0; i < 5; i++) {
         CGFloat desiredH = baseDigitH;
@@ -502,72 +567,65 @@ static void CDPaintPathInRect(CGContextRef ctx,
             BOOL overObject = [self _sampleObjectTopYForSpanMinX:slotX[i] maxX:(slotX[i] + slotW[i]) outY:&objectTopY];
 
             if (overObject) {
-                // Digit sits ABOVE an object: end cleanly along the object's top contour (adjusted by contourGap)
-                CGFloat contourBottomY = objectTopY - prefs.contourGap;
+                // Hug directly along the curve of the object's head/top silhouette!
+                CGFloat contourBottomY = objectTopY - prefs.contourGap * uiScale;
                 CGFloat contourH = contourBottomY - topY;
                 if (contourH < minDigitH) contourH = minDigitH;
                 if (contourH > maxDigitH) contourH = maxDigitH;
                 desiredH = baseDigitH * (1.0 - prefs.contourStrength) + contourH * prefs.contourStrength;
             } else {
-                // Digit sits in PURE OPEN BACKGROUND beside the object (like left '1' & right '3' on Spider-Man!):
-                // Gracefully extend downward along the side of the object to frame it cleanly!
-                CGFloat frameBottomY = subjectCrownY + (isAdaptiveStyle ? 88.0 : 54.0) * prefs.clockScale;
-                CGFloat frameH = MAX(minDigitH, MIN(maxDigitH, frameBottomY - topY));
-                desiredH = baseDigitH * (1.0 - prefs.contourStrength) + frameH * prefs.contourStrength;
+                // Open background flank beside the object: stretch dramatically down along the object's side!
+                CGFloat flankBottomY = subjectCrownY + 96.0 * uiScale * prefs.clockScale;
+                CGFloat flankH = MAX(minDigitH * 1.35, MIN(maxDigitH, flankBottomY - topY));
+                desiredH = baseDigitH * (1.0 - prefs.contourStrength) + flankH * prefs.contourStrength;
             }
-        } else if (useContour && isAdaptiveStyle) {
-            CGFloat archFactors[5] = { 1.15, 0.88, 0.72, 0.88, 1.12 };
-            CGFloat archH = baseDigitH * archFactors[i];
-            desiredH = baseDigitH * (1.0 - prefs.contourStrength) + archH * prefs.contourStrength;
+        } else {
+            // Signature Spider-Man / One UI architectural arch silhouette even without a subject
+            CGFloat archH[5] = { 1.30, 0.78, 0.56, 0.82, 1.18 };
+            desiredH = baseDigitH * (1.0 - prefs.contourStrength) + (baseDigitH * archH[i]) * prefs.contourStrength;
+            archYOffset[i] = (i == 0 || i == 4) ? (4.0 * uiScale) : 0.0;
         }
 
         targetH[i] = desiredH;
     }
 
-    // Draw each vector glyph cleanly
     for (int i = 0; i < 5; i++) {
         if (!paths[i]) continue;
 
-        CGFloat drawW = pBounds[i].size.width * xScale;
+        CGFloat drawW = (i == 2) ? MAX(5.0 * uiScale, slotW[i] * 0.60) : (pBounds[i].size.width * 0.78 * xScale);
         CGFloat drawX = slotX[i] + (slotW[i] - drawW) * 0.5;
         CGFloat drawH = targetH[i];
-        CGFloat drawY = topY;
+        CGFloat drawY = topY + archYOffset[i];
 
         if (i == 2) {
-            // Keep colon neatly inside the open background between H2 and M1
-            CGFloat avgNeighborH = MIN(targetH[1], targetH[3]);
-            drawH = MIN(avgNeighborH * 0.52, 72.0 * prefs.clockScale);
-            drawY = topY + (avgNeighborH - drawH) * 0.45;
+            CGFloat minNeighborH = MIN(targetH[1], targetH[3]);
+            drawH = MIN(minNeighborH * 0.58, 66.0 * uiScale * prefs.clockScale);
+            drawY = topY + (minNeighborH - drawH) * 0.42;
         }
 
         CGRect targetRect = CGRectMake(drawX, drawY, drawW, drawH);
-        CDPaintPathInRect(ctx,
-                          paths[i],
-                          pBounds[i],
-                          targetRect,
-                          clockColor,
-                          prefs.materialStyle,
-                          prefs.clockOpacity,
-                          prefs.shadowStrength);
+        CDPaintPathInRect(ctx, paths[i], pBounds[i], targetRect, clockColor, prefs.materialStyle, prefs.clockOpacity, prefs.shadowStrength, uiScale);
         CGPathRelease(paths[i]);
     }
 }
 
-/// Style 2: Google Pixel Stacked 2-Line Clock — automatically places inside open background away from objects!
+#pragma mark - Style 2: Google Pixel Stacked (17 / 45)
+
 - (void)_drawPixelStackedInContext:(CGContextRef)ctx prefs:(CDPrefs *)prefs color:(UIColor *)clockColor {
     CGFloat W = CGRectGetWidth(self.bounds);
     CGFloat H = CGRectGetHeight(self.bounds);
-    CGFloat safeTop = MAX(28.0, self.safeAreaInsets.top + 8.0);
+    CGFloat uiScale = [self _uiScale];
+    CGFloat safeTop = [self _safeTopInset];
 
     CDWallpaperAnalysisResult *res = self.analysisResult;
     BOOL hasSubject = res.hasValidSubject;
 
     if (prefs.showDate && self.currentDateString.length > 0) {
-        CGRect dateRect = CGRectMake(24.0, safeTop + 6.0, W - 48.0, 24.0);
+        CGRect dateRect = CGRectMake(24.0 * uiScale, safeTop + 6.0 * uiScale, W - 48.0 * uiScale, 22.0 * uiScale);
         [self _drawDateString:self.currentDateString
                        inRect:dateRect
                     alignment:NSTextAlignmentLeft
-                     fontSize:16.0
+                     fontSize:16.0 * uiScale
                         color:[UIColor whiteColor]
                       opacity:prefs.clockOpacity
                shadowStrength:prefs.shadowStrength];
@@ -580,8 +638,8 @@ static void CDPaintPathInRect(CGContextRef ctx,
     CGPathRef hPath = CDCreateNormalizedVectorPathForString(self.currentHourString, font, &hBounds);
     CGPathRef mPath = CDCreateNormalizedVectorPathForString(self.currentMinuteString, font, &mBounds);
 
-    CGFloat scale = prefs.clockScale * (W / 390.0);
-    CGFloat stretchY = MAX(0.75, MIN(1.55, prefs.clockHeight * 0.62));
+    CGFloat scale = prefs.clockScale * uiScale;
+    CGFloat stretchY = MAX(0.75, MIN(1.45, prefs.clockHeight * 0.60));
 
     CGFloat hW = hBounds.size.width * scale;
     CGFloat hH = hBounds.size.height * scale * stretchY;
@@ -590,21 +648,18 @@ static void CDPaintPathInRect(CGContextRef ctx,
     CGFloat lineGap = 14.0 * scale;
     CGFloat totalH = hH + lineGap + mH;
 
-    // Default centered position
     CGFloat centerX = W * 0.5;
     CGFloat startY = H * 0.18;
 
-    // Background-aware auto-placement: nest cleanly into the largest open background zone!
     if (hasSubject && prefs.contourEnabled && prefs.contourStrength > 0.01) {
         CGRect bg = res.bestBackgroundRect;
         CGFloat bgMidX = CGRectGetMidX(bg) * W;
-        CGFloat bgMinY = MAX(safeTop + 34.0, CGRectGetMinY(bg) * H);
-        CGFloat bgMaxY = CGRectGetMaxY(bg) * H - prefs.contourGap;
-        CGFloat availH = MAX(120.0, bgMaxY - bgMinY);
+        CGFloat bgMinY = MAX(safeTop + 32.0 * uiScale, CGRectGetMinY(bg) * H);
+        CGFloat bgMaxY = CGRectGetMaxY(bg) * H - prefs.contourGap * uiScale;
+        CGFloat availH = MAX(100.0 * uiScale, bgMaxY - bgMinY);
 
-        // Gently shrink if needed so stacked digits fit inside open background without hiding the subject's face
-        if (totalH > availH * 1.15) {
-            CGFloat fitRatio = MAX(0.62, (availH * 1.15) / totalH);
+        if (totalH > availH * 1.12) {
+            CGFloat fitRatio = MAX(0.60, (availH * 1.12) / totalH);
             CGFloat blendedFit = 1.0 - (1.0 - fitRatio) * prefs.contourStrength;
             hW *= blendedFit; hH *= blendedFit;
             mW *= blendedFit; mH *= blendedFit;
@@ -612,7 +667,7 @@ static void CDPaintPathInRect(CGContextRef ctx,
             totalH = hH + lineGap + mH;
         }
 
-        CGFloat halfMaxW = MAX(hW, mW) * 0.5 + 18.0;
+        CGFloat halfMaxW = MAX(hW, mW) * 0.5 + 16.0 * uiScale;
         bgMidX = MAX(halfMaxW, MIN(W - halfMaxW, bgMidX));
         CGFloat targetY = bgMinY + MAX(0.0, (availH - totalH) * 0.35);
 
@@ -620,27 +675,29 @@ static void CDPaintPathInRect(CGContextRef ctx,
         startY = startY * (1.0 - prefs.contourStrength) + targetY * prefs.contourStrength;
     }
 
-    startY = MAX(safeTop + 32.0, MIN(H * 0.70 - totalH, startY + prefs.offsetY));
-    centerX += prefs.offsetX;
+    startY = MAX(safeTop + 28.0 * uiScale, MIN(H * 0.72 - totalH, startY + prefs.offsetY * uiScale));
+    centerX += prefs.offsetX * uiScale;
 
     CGRect hRect = CGRectMake(centerX - hW * 0.5, startY, hW, hH);
     CGRect mRect = CGRectMake(centerX - mW * 0.5, startY + hH + lineGap, mW, mH);
 
     if (hPath) {
-        CDPaintPathInRect(ctx, hPath, hBounds, hRect, clockColor, prefs.materialStyle, prefs.clockOpacity, prefs.shadowStrength);
+        CDPaintPathInRect(ctx, hPath, hBounds, hRect, clockColor, prefs.materialStyle, prefs.clockOpacity, prefs.shadowStrength, uiScale);
         CGPathRelease(hPath);
     }
     if (mPath) {
-        CDPaintPathInRect(ctx, mPath, mBounds, mRect, clockColor, prefs.materialStyle, prefs.clockOpacity, prefs.shadowStrength);
+        CDPaintPathInRect(ctx, mPath, mBounds, mRect, clockColor, prefs.materialStyle, prefs.clockOpacity, prefs.shadowStrength, uiScale);
         CGPathRelease(mPath);
     }
 }
 
-/// Style 3: Google Pixel Minimal Clock — automatically picks the cleaner open-background side (left vs right)!
+#pragma mark - Style 3: Google Pixel Minimal (17:46)
+
 - (void)_drawPixelMinimalInContext:(CGContextRef)ctx prefs:(CDPrefs *)prefs color:(UIColor *)clockColor {
     CGFloat W = CGRectGetWidth(self.bounds);
     CGFloat H = CGRectGetHeight(self.bounds);
-    CGFloat safeTop = MAX(28.0, self.safeAreaInsets.top + 8.0);
+    CGFloat uiScale = [self _uiScale];
+    CGFloat safeTop = [self _safeTopInset];
 
     NSString *timeStr = [NSString stringWithFormat:@"%@:%@", self.currentHourString, self.currentMinuteString];
     CGFloat weight = MAX(0.20, prefs.fontWeight);
@@ -649,46 +706,45 @@ static void CDPaintPathInRect(CGContextRef ctx,
     CGRect tBounds = CGRectZero;
     CGPathRef tPath = CDCreateNormalizedVectorPathForString(timeStr, font, &tBounds);
 
-    CGFloat scale = prefs.clockScale * (W / 390.0);
-    CGFloat stretchY = MAX(0.8, MIN(1.5, prefs.clockHeight * 0.62));
+    CGFloat scale = prefs.clockScale * uiScale;
+    CGFloat stretchY = MAX(0.8, MIN(1.45, prefs.clockHeight * 0.60));
 
     CGFloat drawW = tBounds.size.width * scale;
     CGFloat drawH = tBounds.size.height * scale * stretchY;
 
-    // Background-aware side selection: prefer top-left, flip to top-right if top-left is blocked by an object!
     BOOL alignRight = NO;
-    CGFloat startY = safeTop + 20.0;
+    CGFloat startY = safeTop + 18.0 * uiScale;
     if (self.analysisResult.hasValidSubject && prefs.contourEnabled && prefs.contourStrength > 0.25) {
         CGFloat leftDepth = [self _openBackgroundDepthBetweenNormX0:0.05 x1:0.50];
         CGFloat rightDepth = [self _openBackgroundDepthBetweenNormX0:0.50 x1:0.95];
         if (leftDepth < 0.24 && rightDepth > leftDepth + 0.10) {
             alignRight = YES;
         }
-        CGFloat chosenDepthY = (alignRight ? rightDepth : leftDepth) * H - prefs.contourGap;
-        CGFloat neededH = drawH + (prefs.showDate ? 34.0 : 0.0);
-        if (startY + neededH > chosenDepthY && chosenDepthY > safeTop + 60.0) {
-            startY = MAX(safeTop + 6.0, chosenDepthY - neededH);
+        CGFloat chosenDepthY = (alignRight ? rightDepth : leftDepth) * H - prefs.contourGap * uiScale;
+        CGFloat neededH = drawH + (prefs.showDate ? 30.0 * uiScale : 0.0);
+        if (startY + neededH > chosenDepthY && chosenDepthY > safeTop + 50.0 * uiScale) {
+            startY = MAX(safeTop + 6.0 * uiScale, chosenDepthY - neededH);
         }
     }
 
-    CGFloat startX = alignRight ? (W - drawW - 26.0) : 26.0;
-    startX += prefs.offsetX;
-    startY += prefs.offsetY;
+    CGFloat startX = alignRight ? (W - drawW - 24.0 * uiScale) : (24.0 * uiScale);
+    startX += prefs.offsetX * uiScale;
+    startY += prefs.offsetY * uiScale;
 
     if (tPath) {
         CGRect tRect = CGRectMake(startX, startY, drawW, drawH);
-        CDPaintPathInRect(ctx, tPath, tBounds, tRect, clockColor, prefs.materialStyle, prefs.clockOpacity, prefs.shadowStrength);
+        CDPaintPathInRect(ctx, tPath, tBounds, tRect, clockColor, prefs.materialStyle, prefs.clockOpacity, prefs.shadowStrength, uiScale);
         CGPathRelease(tPath);
     }
 
     if (prefs.showDate && self.currentDateString.length > 0) {
         CGRect dateRect = alignRight
-            ? CGRectMake(24.0 + prefs.offsetX, startY + drawH + 12.0, W - 50.0, 26.0)
-            : CGRectMake(startX, startY + drawH + 12.0, W - startX - 24.0, 26.0);
+            ? CGRectMake(24.0 * uiScale + prefs.offsetX * uiScale, startY + drawH + 10.0 * uiScale, W - 48.0 * uiScale, 24.0 * uiScale)
+            : CGRectMake(startX, startY + drawH + 10.0 * uiScale, W - startX - 20.0 * uiScale, 24.0 * uiScale);
         [self _drawDateString:self.currentDateString
                        inRect:dateRect
                     alignment:(alignRight ? NSTextAlignmentRight : NSTextAlignmentLeft)
-                     fontSize:17.0
+                     fontSize:17.0 * uiScale
                         color:[UIColor whiteColor]
                       opacity:prefs.clockOpacity
                shadowStrength:prefs.shadowStrength];
@@ -697,16 +753,17 @@ static void CDPaintPathInRect(CGContextRef ctx,
 
 - (void)drawRect:(CGRect)rect {
     CDPrefs *prefs = [CDPrefs sharedPrefs];
-    if (!prefs.enabled) return;
+    if (!prefs.enabled && !self.previewMode) return;
 
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (!ctx) return;
 
     UIColor *clockColor = [prefs resolvedClockColorWithAdaptiveAccent:self.analysisResult.adaptiveAccentColor];
+    CDClockStyle style = (self.overrideClockStyle >= 0) ? (CDClockStyle)self.overrideClockStyle : prefs.clockStyle;
 
-    switch (prefs.clockStyle) {
+    switch (style) {
         case CDClockStyleAdaptiveContour:
-            [self _drawSegmentedRowInContext:ctx adaptive:YES prefs:prefs color:clockColor];
+            [self _drawOneUIAdaptiveContourInContext:ctx prefs:prefs color:clockColor];
             break;
         case CDClockStylePixelStacked:
             [self _drawPixelStackedInContext:ctx prefs:prefs color:clockColor];
@@ -716,7 +773,7 @@ static void CDPaintPathInRect(CGContextRef ctx,
             break;
         case CDClockStyleIOS26Tall:
         default:
-            [self _drawSegmentedRowInContext:ctx adaptive:NO prefs:prefs color:clockColor];
+            [self _drawIOS26TallInContext:ctx prefs:prefs color:clockColor];
             break;
     }
 }

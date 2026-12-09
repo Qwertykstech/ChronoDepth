@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 
-#if __has_include(<Preferences/PSListController.h>)
+#if __has_include(<Preferences/PSViewController.h>)
+#import <Preferences/PSViewController.h>
 #import <Preferences/PSListController.h>
 #import <Preferences/PSSpecifier.h>
 #import <Preferences/PSTableCell.h>
