@@ -73,3 +73,19 @@
 @interface CCUIModularControlCenterOverlayViewController : UIViewController
 - (void)cd_applyPixelShade;
 @end
+
+// ============================================================================
+// Lock Screen PIN Passcode Pad (iOS 15–17 TelephonyUI / SpringBoardUIServices)
+// ============================================================================
+
+@interface TPNumberPadButton : UIControl
+@property (nonatomic, assign) NSInteger character;
+@property (nonatomic, strong) UIView *circleView;
+@property (nonatomic, strong) CALayer *glyphLayer;
+@property (nonatomic, strong) CALayer *highlightedGlyphLayer;
+- (void)cd_applyPixelPinStyle;
+@end
+
+@interface SBUIPasscodeLockNumberPad : UIView
+- (void)cd_applyPixelPadExtras;
+@end

@@ -93,6 +93,7 @@ static void CDDarwinPrefsChangedCallback(CFNotificationCenterRef center,
 @property (nonatomic, assign, readwrite) CDShadeTheme shadeTheme;
 @property (nonatomic, assign, readwrite) CDShadeBackdrop shadeBackdrop;
 @property (nonatomic, assign, readwrite) BOOL shadeShowQuickRow;
+@property (nonatomic, assign, readwrite) BOOL pixelPasscodeEnabled;
 
 @property (nonatomic, assign) BOOL observing;
 @end
@@ -196,6 +197,7 @@ static void CDDarwinPrefsChangedCallback(CFNotificationCenterRef center,
     self.shadeTheme = (CDShadeTheme)[self _intForKey:@"shadeTheme" defaultValue:CDShadeThemePeach dict:dict];
     self.shadeBackdrop = (CDShadeBackdrop)[self _intForKey:@"shadeBackdrop" defaultValue:CDShadeBackdropOLED dict:dict];
     self.shadeShowQuickRow = [self _boolForKey:@"shadeShowQuickRow" defaultValue:YES dict:dict];
+    self.pixelPasscodeEnabled = [self _boolForKey:@"pixelPasscodeEnabled" defaultValue:YES dict:dict];
 }
 
 - (void)startObservingDarwinNotifications {

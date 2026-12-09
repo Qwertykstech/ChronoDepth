@@ -1,6 +1,183 @@
 #import "CDShadeDialogs.h"
 #import "CDSystemBridge.h"
 #import <QuartzCore/QuartzCore.h>
+#import <math.h>
+
+// ============================================================================
+// Android 16 Interactive Flashlight Beam Slider (Exact match to Image 2!)
+// ============================================================================
+
+@interface CDFlashlightBeamControl : UIControl
+@property (nonatomic, assign) CGFloat level; // 0.0 .. 1.0
+@property (nonatomic, strong) UIColor *accentColor;
+@property (nonatomic, strong) UIColor *cardBgColor;
+@property (nonatomic, copy) void (^onLevelChanged)(CGFloat level);
+@property (nonatomic, assign) NSInteger lastHapticNotch;
+@end
+
+@implementation CDFlashlightBeamControl
+
+- (instancetype)initWithAccent:(UIColor *)accent cardBg:(UIColor *)cardBg {
+    self = [super initWithFrame:CGRectZero];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.translatesAutoresizingMaskIntoConstraints = NO;
+        self.contentMode = UIViewContentModeRedraw;
+        _accentColor = accent;
+        _cardBgColor = cardBg;
+        _level = 0.75;
+        _lastHapticNotch = 3;
+        [self.heightAnchor constraintEqualToConstant:220.0].active = YES;
+    }
+    return self;
+}
+
+- (void)setLevel:(CGFloat)level {
+    _level = MAX(0.0, MIN(1.0, level));
+    [self setNeedsDisplay];
+}
+
+- (void)_updateWithTouch:(UITouch *)touch {
+    CGFloat y = [touch locationInView:self].y;
+    // Active vertical drag range for the horizontal light bar: y in [28 .. 136]
+    CGFloat minY = 28.0;
+    CGFloat maxY = 136.0;
+    CGFloat norm = 1.0 - ((y - minY) / (maxY - minY));
+    norm = MAX(0.0, MIN(1.0, norm));
+    self.level = norm;
+
+    NSInteger notch = (NSInteger)llround(norm * 4.0);
+    if (notch != self.lastHapticNotch) {
+        self.lastHapticNotch = notch;
+        UIImpactFeedbackGenerator *gen = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+        [gen impactOccurred];
+    }
+
+    if (self.onLevelChanged) self.onLevelChanged(self.level);
+}
+
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    [self _updateWithTouch:touch];
+    return YES;
+}
+
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
+    [self _updateWithTouch:touch];
+    return YES;
+}
+
+- (void)drawRect:(CGRect)rect {
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    if (!ctx) return;
+
+    CGFloat W = CGRectGetWidth(self.bounds);
+    CGFloat cx = W * 0.5;
+
+    CGFloat r = 0.96, g = 0.76, b = 0.62, a = 1.0;
+    [self.accentColor getRed:&r green:&g blue:&b alpha:&a];
+
+    // Coordinates matching Image 2 proportions
+    CGFloat torchTopY = 152.0;
+    CGFloat beamBaseY = 140.0;
+    CGFloat minBarY = 28.0;
+    CGFloat maxBarY = 130.0;
+    CGFloat barY = maxBarY - (maxBarY - minBarY) * self.level;
+
+    CGFloat baseHalfW = 14.0;
+    CGFloat topHalfW = 18.0 + 20.0 * self.level;
+
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+
+    if (self.level > 0.02) {
+        // 1. Soft fading light spill cone ABOVE the horizontal bar (just like Image 2!)
+        CGFloat spillH = 44.0 * (0.5 + 0.5 * self.level);
+        CGFloat spillTopY = MAX(2.0, barY - spillH);
+        CGFloat spillTopHalfW = topHalfW + 10.0;
+
+        UIBezierPath *spillPath = [UIBezierPath bezierPath];
+        [spillPath moveToPoint:CGPointMake(cx - topHalfW, barY)];
+        [spillPath addLineToPoint:CGPointMake(cx - spillTopHalfW, spillTopY)];
+        [spillPath addLineToPoint:CGPointMake(cx + spillTopHalfW, spillTopY)];
+        [spillPath addLineToPoint:CGPointMake(cx + topHalfW, barY)];
+        [spillPath closePath];
+
+        CGContextSaveGState(ctx);
+        [spillPath addClip];
+        NSArray *spillColors = @[
+            (__bridge id)[UIColor colorWithRed:r green:g blue:b alpha:0.32].CGColor,
+            (__bridge id)[UIColor colorWithRed:r green:g blue:b alpha:0.0].CGColor
+        ];
+        CGGradientRef spillGrad = CGGradientCreateWithColors(cs, (__bridge CFArrayRef)spillColors, NULL);
+        if (spillGrad) {
+            CGContextDrawLinearGradient(ctx, spillGrad, CGPointMake(cx, barY), CGPointMake(cx, spillTopY), 0);
+            CGGradientRelease(spillGrad);
+        }
+        CGContextRestoreGState(ctx);
+
+        // 2. Main glowing solid cone beam from flashlight head up to barY
+        UIBezierPath *beamPath = [UIBezierPath bezierPath];
+        [beamPath moveToPoint:CGPointMake(cx - topHalfW, barY)];
+        [beamPath addLineToPoint:CGPointMake(cx + topHalfW, barY)];
+        [beamPath addLineToPoint:CGPointMake(cx + baseHalfW, beamBaseY - 12.0)];
+        [beamPath addQuadCurveToPoint:CGPointMake(cx, beamBaseY) controlPoint:CGPointMake(cx + baseHalfW, beamBaseY)];
+        [beamPath addQuadCurveToPoint:CGPointMake(cx - baseHalfW, beamBaseY - 12.0) controlPoint:CGPointMake(cx - baseHalfW, beamBaseY)];
+        [beamPath closePath];
+
+        CGContextSaveGState(ctx);
+        [beamPath addClip];
+        NSArray *beamColors = @[
+            (__bridge id)[UIColor colorWithRed:r green:g blue:b alpha:0.55].CGColor,
+            (__bridge id)[UIColor colorWithRed:r green:g blue:b alpha:0.96].CGColor
+        ];
+        CGGradientRef beamGrad = CGGradientCreateWithColors(cs, (__bridge CFArrayRef)beamColors, NULL);
+        if (beamGrad) {
+            CGContextDrawLinearGradient(ctx, beamGrad, CGPointMake(cx, barY), CGPointMake(cx, beamBaseY), 0);
+            CGGradientRelease(beamGrad);
+        }
+        CGContextRestoreGState(ctx);
+    }
+
+    CGColorSpaceRelease(cs);
+
+    // 3. Horizontal peach pill slider bar across barY
+    CGFloat barW = 104.0;
+    CGFloat barH = 5.5;
+    UIBezierPath *barPill = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(cx - barW * 0.5, barY - barH * 0.5, barW, barH)
+                                                       cornerRadius:barH * 0.5];
+    [self.accentColor setFill];
+    [barPill fill];
+
+    // 4. Crisp vector flashlight silhouette below beam (exact Image 2 shape!)
+    UIColor *torchColor = (self.level > 0.02)
+        ? self.accentColor
+        : [self.accentColor colorWithAlphaComponent:0.45];
+    [torchColor setFill];
+
+    // Top lens rim cap
+    UIBezierPath *cap = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(cx - 14.5, torchTopY, 29.0, 7.0) cornerRadius:3.0];
+    [cap fill];
+
+    // Tapered collar + handle body
+    UIBezierPath *body = [UIBezierPath bezierPath];
+    [body moveToPoint:CGPointMake(cx - 14.5, torchTopY + 10.0)];
+    [body addLineToPoint:CGPointMake(cx + 14.5, torchTopY + 10.0)];
+    [body addLineToPoint:CGPointMake(cx + 10.0, torchTopY + 18.0)];
+    [body addLineToPoint:CGPointMake(cx + 10.0, torchTopY + 46.0)];
+    [body addArcWithCenter:CGPointMake(cx + 5.0, torchTopY + 46.0) radius:5.0 startAngle:0 endAngle:(CGFloat)M_PI_2 clockwise:YES];
+    [body addLineToPoint:CGPointMake(cx - 5.0, torchTopY + 51.0)];
+    [body addArcWithCenter:CGPointMake(cx - 5.0, torchTopY + 46.0) radius:5.0 startAngle:(CGFloat)M_PI_2 endAngle:(CGFloat)M_PI clockwise:YES];
+    [body addLineToPoint:CGPointMake(cx - 10.0, torchTopY + 18.0)];
+    [body closePath];
+    [body fill];
+
+    // Dark power button dot in the middle of the flashlight handle
+    [self.cardBgColor setFill];
+    UIBezierPath *dot = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(cx - 3.5, torchTopY + 26.0, 7.0, 7.0)];
+    [dot fill];
+}
+
+@end
 
 @interface CDShadeDialogOverlay ()
 @property (nonatomic, assign) CDShadeDialogType dialogType;
@@ -15,6 +192,7 @@
 @property (nonatomic, strong) UIView *scanBarTrack;
 @property (nonatomic, strong) UIView *scanBarThumb;
 @property (nonatomic, strong) NSArray<CDBluetoothDeviceInfo *> *btDevices;
+@property (nonatomic, strong) CDFlashlightBeamControl *beamControl;
 @end
 
 @implementation CDShadeDialogOverlay
@@ -549,22 +727,43 @@
     return card;
 }
 
-/// Flashlight Level Dialog (0..4)
+/// Photo 2 (User Request #2): Android 16 Interactive Flashlight Beam Dialog!
 - (void)_buildFlashlightDialog {
-    [self _addHeaderTitle:@"Фонарик"
-                 subtitle:@"Выберите уровень яркости вспышки."
-              withScanBar:NO];
+    [self _addHeaderTitle:@"Яркость фонарика" subtitle:nil withScanBar:NO];
 
+    // Subtle centered horizontal divider line under title (exact Image 2 look!)
+    UIView *divWrap = [[UIView alloc] init];
+    divWrap.translatesAutoresizingMaskIntoConstraints = NO;
+    [divWrap.heightAnchor constraintEqualToConstant:8.0].active = YES;
+    UIView *divLine = [[UIView alloc] init];
+    divLine.backgroundColor = [UIColor colorWithWhite:0.72 alpha:0.45];
+    divLine.layer.cornerRadius = 1.0;
+    divLine.translatesAutoresizingMaskIntoConstraints = NO;
+    [divWrap addSubview:divLine];
+    [NSLayoutConstraint activateConstraints:@[
+        [divLine.centerXAnchor constraintEqualToAnchor:divWrap.centerXAnchor],
+        [divLine.centerYAnchor constraintEqualToAnchor:divWrap.centerYAnchor],
+        [divLine.widthAnchor constraintEqualToConstant:145.0],
+        [divLine.heightAnchor constraintEqualToConstant:1.8]
+    ]];
+    [self.bodyStack addArrangedSubview:divWrap];
+
+    CDFlashlightBeamControl *beam = [[CDFlashlightBeamControl alloc] initWithAccent:self.accentColor cardBg:self.cardBgColor];
     NSUInteger cur = [CDSystemBridge flashlightLevel];
-    UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[ @"Выкл", @"1", @"2", @"3", @"Макс" ]];
-    seg.selectedSegmentIndex = (NSInteger)MIN((NSUInteger)4, cur);
-    seg.selectedSegmentTintColor = self.accentColor;
-    [seg setTitleTextAttributes:@{ NSForegroundColorAttributeName: self.darkInkColor } forState:UIControlStateSelected];
-    [seg setTitleTextAttributes:@{ NSForegroundColorAttributeName: [UIColor colorWithWhite:0.85 alpha:1.0] } forState:UIControlStateNormal];
-    [seg addTarget:self action:@selector(_flashlightSegChanged:) forControlEvents:UIControlEventValueChanged];
-    [self.bodyStack addArrangedSubview:seg];
+    beam.level = (cur > 0) ? ((CGFloat)cur / 4.0) : 0.75;
+    if (cur == 0) {
+        [CDSystemBridge setFlashlightFloatLevel:0.75];
+    }
+    __weak typeof(self) weakSelf = self;
+    beam.onLevelChanged = ^(CGFloat lvl) {
+        [CDSystemBridge setFlashlightFloatLevel:lvl];
+        __strong typeof(weakSelf) s = weakSelf;
+        if (s && s.onStateChanged) s.onStateChanged();
+    };
+    self.beamControl = beam;
+    [self.bodyStack addArrangedSubview:beam];
 
-    [self _addFooterWithLeftTitle:nil leftAction:NULL];
+    [self _addFooterWithLeftTitle:@"Отключить" leftAction:@selector(_turnOffFlashlightTapped)];
 }
 
 /// Power / Respring Dialog
@@ -676,9 +875,11 @@
     [self _notifyChangedAndReload];
 }
 
-- (void)_flashlightSegChanged:(UISegmentedControl *)seg {
-    [CDSystemBridge setFlashlightLevel:(NSUInteger)seg.selectedSegmentIndex];
+- (void)_turnOffFlashlightTapped {
+    [CDSystemBridge setFlashlightLevel:0];
+    self.beamControl.level = 0.0;
     if (self.onStateChanged) self.onStateChanged();
+    [self dismissAnimated];
 }
 
 - (void)_openWiFiSettings {

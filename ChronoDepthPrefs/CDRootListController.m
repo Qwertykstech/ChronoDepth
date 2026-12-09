@@ -363,6 +363,7 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
 @property (nonatomic, strong) UISwitch *hideNoNotifHintSwitch;
 @property (nonatomic, strong) UISwitch *pixelShadeSwitch;
 @property (nonatomic, strong) UISwitch *shadeQuickRowSwitch;
+@property (nonatomic, strong) UISwitch *pixelPasscodeSwitch;
 @property (nonatomic, strong) UISegmentedControl *shadeBackdropControl;
 @property (nonatomic, strong) NSArray<UIButton *> *shadeThemeButtons;
 
@@ -495,17 +496,23 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
         [content.widthAnchor constraintEqualToAnchor:self.mainScrollView.widthAnchor]
     ]];
 
-    // 1. Top Compact Bar (Enable pill + Studio label)
+    // 1. Top Compact Brand Bar (ChromoDepth RGB Emblem + Enable toggle)
     UIView *topBar = [[UIView alloc] init];
     topBar.backgroundColor = [UIColor colorWithRed:0.13 green:0.14 blue:0.17 alpha:1.0];
     topBar.layer.cornerRadius = 18.0;
     topBar.translatesAutoresizingMaskIntoConstraints = NO;
     [content addSubview:topBar];
 
+    UIImage *emblemImg = [UIImage imageNamed:@"emblem" inBundle:[self cd_bundle] compatibleWithTraitCollection:nil];
+    UIImageView *emblemIv = [[UIImageView alloc] initWithImage:emblemImg];
+    emblemIv.contentMode = UIViewContentModeScaleAspectFit;
+    emblemIv.translatesAutoresizingMaskIntoConstraints = NO;
+    [topBar addSubview:emblemIv];
+
     UILabel *enableTitle = [[UILabel alloc] init];
-    enableTitle.text = [self cd_loc:@"ENABLE_TWEAK" fallback:@"Включить ChronoDepth"];
+    enableTitle.text = [self cd_loc:@"ENABLE_TWEAK" fallback:@"ChronoDepth"];
     enableTitle.textColor = [UIColor whiteColor];
-    enableTitle.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
+    enableTitle.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightSemibold];
     enableTitle.translatesAutoresizingMaskIntoConstraints = NO;
     [topBar addSubview:enableTitle];
 
@@ -519,9 +526,14 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
         [topBar.topAnchor constraintEqualToAnchor:content.topAnchor constant:10.0],
         [topBar.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:16.0],
         [topBar.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-16.0],
-        [topBar.heightAnchor constraintEqualToConstant:48.0],
+        [topBar.heightAnchor constraintEqualToConstant:52.0],
 
-        [enableTitle.leadingAnchor constraintEqualToAnchor:topBar.leadingAnchor constant:16.0],
+        [emblemIv.leadingAnchor constraintEqualToAnchor:topBar.leadingAnchor constant:12.0],
+        [emblemIv.centerYAnchor constraintEqualToAnchor:topBar.centerYAnchor],
+        [emblemIv.widthAnchor constraintEqualToConstant:30.0],
+        [emblemIv.heightAnchor constraintEqualToConstant:30.0],
+
+        [enableTitle.leadingAnchor constraintEqualToAnchor:emblemIv.trailingAnchor constant:10.0],
         [enableTitle.centerYAnchor constraintEqualToAnchor:topBar.centerYAnchor],
         [self.masterSwitch.trailingAnchor constraintEqualToAnchor:topBar.trailingAnchor constant:-12.0],
         [self.masterSwitch.centerYAnchor constraintEqualToAnchor:topBar.centerYAnchor]
@@ -1016,6 +1028,12 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
                                                      action:@selector(_hideNoNotifHintChanged:)]];
     self.hideNoNotifHintSwitch = hideHintSw;
 
+    UISwitch *pinSw = nil;
+    [stack addArrangedSubview:[self _makeSwitchRowWithTitle:@"Кнопки PIN-кода в стиле Pixel"
+                                                  outSwitch:&pinSw
+                                                     action:@selector(_pixelPasscodeChanged:)]];
+    self.pixelPasscodeSwitch = pinSw;
+
     UIView *sep = [[UIView alloc] init];
     sep.backgroundColor = [UIColor colorWithWhite:0.24 alpha:1.0];
     sep.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1214,6 +1232,7 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     self.hideNoNotifHintSwitch.on = p.hideNoNotificationsText;
     self.pixelShadeSwitch.on = p.pixelControlCenterEnabled;
     self.shadeQuickRowSwitch.on = p.shadeShowQuickRow;
+    self.pixelPasscodeSwitch.on = p.pixelPasscodeEnabled;
     self.shadeBackdropControl.selectedSegmentIndex = (NSInteger)p.shadeBackdrop;
 
     [self.sliders[@"clockOpacity"] setSliderValue:(float)p.clockOpacity];
@@ -1289,6 +1308,7 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
 - (void)_hideNoNotifHintChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"hideNoNotificationsText" notifyRescan:NO]; }
 - (void)_pixelShadeChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"pixelControlCenterEnabled" notifyRescan:NO]; }
 - (void)_shadeQuickRowChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"shadeShowQuickRow" notifyRescan:NO]; }
+- (void)_pixelPasscodeChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"pixelPasscodeEnabled" notifyRescan:NO]; }
 - (void)_shadeBackdropChanged:(UISegmentedControl *)sc { [self _setPrefValue:@(sc.selectedSegmentIndex) forKey:@"shadeBackdrop" notifyRescan:NO]; }
 - (void)_shadeThemeTapped:(UIButton *)btn {
     [self _setPrefValue:@(btn.tag) forKey:@"shadeTheme" notifyRescan:NO];
@@ -1401,7 +1421,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> 
             @"universalDepthEnabled", @"depthOpacity", @"depthSensitivity", @"depthFeather",
             @"layerPriority", @"useCustomWallpaperImage",
             @"hideLockScreenNotifications", @"hideNoNotificationsText",
-            @"pixelControlCenterEnabled", @"shadeTheme", @"shadeBackdrop", @"shadeShowQuickRow"
+            @"pixelControlCenterEnabled", @"shadeTheme", @"shadeBackdrop", @"shadeShowQuickRow", @"pixelPasscodeEnabled"
         ];
         for (NSString *k in keys) {
             CFPreferencesSetAppValue((__bridge CFStringRef)k, NULL, (__bridge CFStringRef)kCDPrefsDomain);

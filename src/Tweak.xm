@@ -88,10 +88,14 @@ static NSHashTable *gNativeDepthViews = nil;
 static NSHashTable *gNotifHintViews = nil;
 static NSHashTable *gNotifListViews = nil;
 static NSHashTable *gControlCenterVCs = nil;
+static NSHashTable *gPinButtons = nil;
+static NSHashTable *gPinPads = nil;
 
 static const void *kCDStageViewKey = &kCDStageViewKey;
 static const void *kCDApplyingStockHideKey = &kCDApplyingStockHideKey;
 static const void *kCDPixelShadeKey = &kCDPixelShadeKey;
+static const void *kCDPinCircleBgKey = &kCDPinCircleBgKey;
+static const void *kCDPinDigitLabelKey = &kCDPinDigitLabelKey;
 
 static void CDInitRegistries(void) {
     static dispatch_once_t onceToken;
@@ -104,6 +108,8 @@ static void CDInitRegistries(void) {
         gNotifHintViews = [NSHashTable weakObjectsHashTable];
         gNotifListViews = [NSHashTable weakObjectsHashTable];
         gControlCenterVCs = [NSHashTable weakObjectsHashTable];
+        gPinButtons = [NSHashTable weakObjectsHashTable];
+        gPinPads = [NSHashTable weakObjectsHashTable];
     });
 }
 
@@ -186,6 +192,12 @@ static void CDRefreshAll(BOOL forceRescan) {
     }
     for (CCUIModularControlCenterOverlayViewController *cc in [gControlCenterVCs allObjects]) {
         if ([cc respondsToSelector:@selector(cd_applyPixelShade)]) [cc cd_applyPixelShade];
+    }
+    for (TPNumberPadButton *btn in [gPinButtons allObjects]) {
+        if ([btn respondsToSelector:@selector(cd_applyPixelPinStyle)]) [btn cd_applyPixelPinStyle];
+    }
+    for (SBUIPasscodeLockNumberPad *pad in [gPinPads allObjects]) {
+        if ([pad respondsToSelector:@selector(cd_applyPixelPadExtras)]) [pad cd_applyPixelPadExtras];
     }
 }
 
@@ -712,6 +724,207 @@ static BOOL CDShouldHideLockNotifList(void) {
 %end
 
 // ============================================================================
+// Group 7: Pixel Material You PIN Passcode Pad (Image 3 — Bold Digits Only,
+// Solid Charcoal Circles, Expressive Squircle Press & Pill Emergency Button!)
+// ============================================================================
+
+static BOOL CDViewIsInsidePasscodePad(UIView *view) {
+    UIView *cur = view;
+    for (int i = 0; i < 8 && cur != nil; i++) {
+        NSString *clsName = NSStringFromClass([cur class]);
+        if ([clsName containsString:@"Passcode"] || [clsName containsString:@"SBUIPasscode"]) {
+            return YES;
+        }
+        cur = cur.superview;
+    }
+    return NO;
+}
+
+static NSString *CDDigitStringForTPCharacter(NSInteger ch) {
+    // TelephonyUI TPNumberPadCharacter enum: 0->1, 1->2, ..., 8->9, 10->0 (some iOS versions map directly 0..9)
+    // Safest: TPNumberPadCharacter 0=1,1=2,2=3,3=4,4=5,5=6,6=7,7=8,8=9, 9=*, 10=0, 11=#
+    if (ch >= 0 && ch <= 8) return [NSString stringWithFormat:@"%ld", (long)(ch + 1)];
+    if (ch == 10) return @"0";
+    return nil;
+}
+
+%group PixelPasscodePad
+
+%hook TPNumberPadButton
+
+- (void)didMoveToWindow {
+    %orig;
+    if (CDViewIsInsidePasscodePad(self)) {
+        CDInitRegistries();
+        [gPinButtons addObject:self];
+        [self cd_applyPixelPinStyle];
+    }
+}
+
+- (void)layoutSubviews {
+    %orig;
+    if (CDViewIsInsidePasscodePad(self)) {
+        [self cd_applyPixelPinStyle];
+    }
+}
+
+- (void)setHighlighted:(BOOL)highlighted {
+    %orig;
+    if (!CDViewIsInsidePasscodePad(self)) return;
+
+    CDPrefs *prefs = [CDPrefs sharedPrefs];
+    if (!prefs.enabled || !prefs.pixelPasscodeEnabled) return;
+
+    UIView *bg = objc_getAssociatedObject(self, kCDPinCircleBgKey);
+    UILabel *lbl = objc_getAssociatedObject(self, kCDPinDigitLabelKey);
+    if (!bg || !lbl) return;
+
+    CGFloat side = MIN(CGRectGetWidth(bg.bounds), CGRectGetHeight(bg.bounds));
+    UIColor *accent = [prefs resolvedShadeAccentWithAdaptiveAccent:[CDWallpaperAnalyzer sharedAnalyzer].latestResult.adaptiveAccentColor];
+    UIColor *darkCharcoal = [UIColor colorWithRed:0.22 green:0.20 blue:0.195 alpha:0.94];
+    UIColor *darkInk = [UIColor colorWithRed:0.18 green:0.12 blue:0.09 alpha:1.0];
+
+    [UIView animateWithDuration:0.16
+                          delay:0.0
+         usingSpringWithDamping:0.78
+          initialSpringVelocity:0.6
+                        options:UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        bg.backgroundColor = highlighted ? accent : darkCharcoal;
+        bg.layer.cornerRadius = highlighted ? 20.0 : (side * 0.5);
+        bg.transform = highlighted ? CGAffineTransformMakeScale(0.94, 0.94) : CGAffineTransformIdentity;
+        lbl.textColor = highlighted ? darkInk : [UIColor whiteColor];
+    } completion:nil];
+}
+
+%new
+- (void)cd_applyPixelPinStyle {
+    CDPrefs *prefs = [CDPrefs sharedPrefs];
+    BOOL active = prefs.enabled && prefs.pixelPasscodeEnabled;
+
+    NSString *digitStr = nil;
+    if ([self respondsToSelector:@selector(character)]) {
+        digitStr = CDDigitStringForTPCharacter(self.character);
+    }
+    if (!digitStr) return;
+
+    UIView *bg = objc_getAssociatedObject(self, kCDPinCircleBgKey);
+    UILabel *lbl = objc_getAssociatedObject(self, kCDPinDigitLabelKey);
+
+    if (active) {
+        // Hide Apple's stock glyph layers (which contain the "ABC/DEF" sub-letters) and revealing ring
+        if ([self respondsToSelector:@selector(glyphLayer)] && self.glyphLayer) {
+            self.glyphLayer.opacity = 0.0f;
+        }
+        if ([self respondsToSelector:@selector(highlightedGlyphLayer)] && self.highlightedGlyphLayer) {
+            self.highlightedGlyphLayer.opacity = 0.0f;
+        }
+        for (UIView *sub in self.subviews) {
+            if (sub != bg && sub != lbl) {
+                sub.hidden = YES;
+            }
+        }
+
+        if (!bg) {
+            bg = [[UIView alloc] init];
+            bg.backgroundColor = [UIColor colorWithRed:0.22 green:0.20 blue:0.195 alpha:0.94];
+            bg.userInteractionEnabled = NO;
+            objc_setAssociatedObject(self, kCDPinCircleBgKey, bg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [self addSubview:bg];
+        }
+        if (!lbl) {
+            lbl = [[UILabel alloc] init];
+            UIFont *base = [UIFont systemFontOfSize:34.0 weight:UIFontWeightBold];
+            UIFontDescriptor *rd = [base.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+            lbl.font = rd ? [UIFont fontWithDescriptor:rd size:34.0] : base;
+            lbl.textColor = [UIColor whiteColor];
+            lbl.textAlignment = NSTextAlignmentCenter;
+            lbl.userInteractionEnabled = NO;
+            objc_setAssociatedObject(self, kCDPinDigitLabelKey, lbl, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [self addSubview:lbl];
+        }
+
+        CGFloat W = CGRectGetWidth(self.bounds);
+        CGFloat H = CGRectGetHeight(self.bounds);
+        CGFloat side = MIN(W, H);
+        if (side > 20.0) {
+            // Keep circle crisp & slightly spaced like Pixel PIN pad (Image 3)
+            CGFloat circleSide = MIN(side, 78.0);
+            CGRect cFrame = CGRectMake((W - circleSide) * 0.5, (H - circleSide) * 0.5, circleSide, circleSide);
+            if (!CGRectEqualToRect(bg.frame, cFrame)) {
+                CGAffineTransform prevT = bg.transform;
+                bg.transform = CGAffineTransformIdentity;
+                bg.frame = cFrame;
+                bg.transform = prevT;
+            }
+            if (!self.highlighted) {
+                bg.layer.cornerRadius = circleSide * 0.5;
+            }
+            lbl.frame = cFrame;
+        }
+        lbl.text = digitStr;
+        bg.hidden = NO;
+        lbl.hidden = NO;
+        [self bringSubviewToFront:bg];
+        [self bringSubviewToFront:lbl];
+    } else {
+        if ([self respondsToSelector:@selector(glyphLayer)] && self.glyphLayer) {
+            self.glyphLayer.opacity = 1.0f;
+        }
+        if ([self respondsToSelector:@selector(highlightedGlyphLayer)] && self.highlightedGlyphLayer) {
+            self.highlightedGlyphLayer.opacity = 1.0f;
+        }
+        for (UIView *sub in self.subviews) {
+            if (sub != bg && sub != lbl) {
+                sub.hidden = NO;
+            }
+        }
+        if (bg) bg.hidden = YES;
+        if (lbl) lbl.hidden = YES;
+    }
+}
+
+%end
+
+%hook SBUIPasscodeLockNumberPad
+
+- (void)didMoveToWindow {
+    %orig;
+    CDInitRegistries();
+    [gPinPads addObject:self];
+    [self cd_applyPixelPadExtras];
+}
+
+- (void)layoutSubviews {
+    %orig;
+    [self cd_applyPixelPadExtras];
+}
+
+%new
+- (void)cd_applyPixelPadExtras {
+    CDPrefs *prefs = [CDPrefs sharedPrefs];
+    BOOL active = prefs.enabled && prefs.pixelPasscodeEnabled;
+
+    UIButton *emergBtn = CDSafeKVC(self, @"_emergencyCallButton");
+    if ([emergBtn isKindOfClass:[UIButton class]]) {
+        if (active) {
+            emergBtn.backgroundColor = [UIColor colorWithRed:0.42 green:0.35 blue:0.32 alpha:0.65];
+            emergBtn.layer.cornerRadius = MAX(18.0, CGRectGetHeight(emergBtn.bounds) * 0.5);
+            emergBtn.clipsToBounds = YES;
+            emergBtn.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
+            [emergBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        } else {
+            emergBtn.backgroundColor = [UIColor clearColor];
+            emergBtn.layer.cornerRadius = 0.0;
+        }
+    }
+}
+
+%end
+
+%end
+
+// ============================================================================
 // Constructor
 // ============================================================================
 
@@ -776,6 +989,10 @@ static BOOL CDShouldHideLockNotifList(void) {
         }
         if (objc_getClass("CCUIModularControlCenterOverlayViewController") != nil) {
             %init(PixelControlCenter);
+        }
+        if (objc_getClass("TPNumberPadButton") != nil ||
+            objc_getClass("SBUIPasscodeLockNumberPad") != nil) {
+            %init(PixelPasscodePad);
         }
     }
 }

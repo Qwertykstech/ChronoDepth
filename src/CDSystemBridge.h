@@ -37,9 +37,10 @@
 + (NSString *)connectedBluetoothDeviceName;
 + (void)toggleBluetoothDeviceConnection:(CDBluetoothDeviceInfo *)device;
 
-// Flashlight (0..4)
+// Flashlight (0..4 discrete or 0.0..1.0 continuous)
 + (NSUInteger)flashlightLevel;
 + (void)setFlashlightLevel:(NSUInteger)level;
++ (void)setFlashlightFloatLevel:(CGFloat)normalizedLevel;
 
 // Dark Mode, Low Power, Airplane, Rotation Lock, Night Shift, DND
 + (BOOL)isDarkModeEnabled;

@@ -387,6 +387,26 @@ static id CDSharedOf(NSString *className, NSString *selName) {
     }
 }
 
++ (void)setFlashlightFloatLevel:(CGFloat)normalizedLevel {
+    CGFloat clamped = MAX(0.0, MIN(1.0, normalizedLevel));
+    if (clamped < 0.03) {
+        [self setFlashlightLevel:0];
+        return;
+    }
+    // Sync SpringBoard's discrete level (1..4) AND fine-tune continuous AVCaptureDevice level
+    NSUInteger discrete = (NSUInteger)MAX(1, MIN(4, (NSInteger)llround(clamped * 4.0)));
+    [self setFlashlightLevel:discrete];
+
+    AVCaptureDevice *dev = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
+    if (dev.hasTorch) {
+        NSError *err = nil;
+        if ([dev lockForConfiguration:&err]) {
+            [dev setTorchModeOnWithLevel:(float)MAX(0.05, MIN(1.0, clamped)) error:&err];
+            [dev unlockForConfiguration];
+        }
+    }
+}
+
 #pragma mark - Cached System Mode Singletons (Fixes XPC Cancellation + Optimizes RAM!)
 
 + (id)_styleModeObj {

@@ -96,11 +96,12 @@ typedef NS_ENUM(NSInteger, CDShadeBackdrop) {
 @property (nonatomic, assign, readonly) BOOL hideLockScreenNotifications;
 @property (nonatomic, assign, readonly) BOOL hideNoNotificationsText;
 
-// Pixel Material You Control Center Shade
+// Pixel Material You Control Center Shade & PIN Pad
 @property (nonatomic, assign, readonly) BOOL pixelControlCenterEnabled;
 @property (nonatomic, assign, readonly) CDShadeTheme shadeTheme;
 @property (nonatomic, assign, readonly) CDShadeBackdrop shadeBackdrop;
 @property (nonatomic, assign, readonly) BOOL shadeShowQuickRow;
+@property (nonatomic, assign, readonly) BOOL pixelPasscodeEnabled;
 
 + (instancetype)sharedPrefs;
 - (void)reload;
