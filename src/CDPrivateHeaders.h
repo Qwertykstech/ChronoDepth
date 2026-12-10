@@ -44,6 +44,11 @@
 - (void)cd_ensureStageMounted;
 - (void)cd_refreshStageForceScan:(BOOL)forceScan;
 - (void)cd_updateClockTime;
+- (void)cd_handleLockScreenWake;
+- (void)cd_handleLockScreenSleep;
+@end
+
+@interface CSCoverSheetViewController : UIViewController
 @end
 
 @interface CSWallpaperFloatingLayerContainerView : UIView

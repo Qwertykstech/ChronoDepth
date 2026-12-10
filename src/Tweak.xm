@@ -6,6 +6,7 @@
 #import "CDWallpaperAnalyzer.h"
 #import "CDCustomClockView.h"
 #import "CDPixelShadeView.h"
+#import "CDDuoTiltController.h"
 #import <objc/message.h>
 #import <math.h>
 
@@ -16,7 +17,10 @@
 @interface CDLockScreenStageView : UIView
 @property (nonatomic, strong) CDCustomClockView *clockView;
 @property (nonatomic, strong) UIImageView *depthOverlayView;
+@property (nonatomic, strong) CDDuoTiltOverlayView *duoOverlayView;
 - (void)applyPreferencesAndResult:(CDWallpaperAnalysisResult *)result;
+- (void)handleScreenWake;
+- (void)handleScreenSleep;
 @end
 
 @implementation CDLockScreenStageView
@@ -40,20 +44,59 @@
         _depthOverlayView.userInteractionEnabled = NO;
         _depthOverlayView.backgroundColor = [UIColor clearColor];
         [self addSubview:_depthOverlayView];
+
+        _duoOverlayView = [[CDDuoTiltOverlayView alloc] initWithFrame:self.bounds];
+        _duoOverlayView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _duoOverlayView.targetClockView = _clockView;
+        _duoOverlayView.targetDepthView = _depthOverlayView;
+        [self addSubview:_duoOverlayView];
     }
     return self;
 }
 
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (self.window) {
+        [self handleScreenWake];
+    } else {
+        [self handleScreenSleep];
+    }
+}
+
 - (void)layoutSubviews {
     [super layoutSubviews];
-    self.clockView.frame = self.bounds;
-    self.depthOverlayView.frame = self.bounds;
+    if (!CGRectEqualToRect(self.clockView.bounds, self.bounds)) {
+        self.clockView.bounds = self.bounds;
+        self.clockView.center = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
+    }
+    if (!CGRectEqualToRect(self.depthOverlayView.bounds, self.bounds)) {
+        self.depthOverlayView.bounds = self.bounds;
+        self.depthOverlayView.center = CGPointMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds));
+    }
+    if (!CGRectEqualToRect(self.duoOverlayView.frame, self.bounds)) {
+        self.duoOverlayView.frame = self.bounds;
+    }
+}
+
+- (void)handleScreenWake {
+    CDPrefs *prefs = [CDPrefs sharedPrefs];
+    if (prefs.enabled && prefs.duoTiltEnabled) {
+        [self.duoOverlayView startTracking];
+        [self.duoOverlayView playUnfoldSweep];
+    } else {
+        [self.duoOverlayView stopTracking];
+    }
+}
+
+- (void)handleScreenSleep {
+    [self.duoOverlayView stopTracking];
 }
 
 - (void)applyPreferencesAndResult:(CDWallpaperAnalysisResult *)result {
     CDPrefs *prefs = [CDPrefs sharedPrefs];
     if (!prefs.enabled) {
         self.hidden = YES;
+        [self.duoOverlayView stopTracking];
         return;
     }
 
@@ -66,12 +109,14 @@
     self.depthOverlayView.image = showDepth ? result.foregroundCutoutImage : nil;
     self.depthOverlayView.alpha = showDepth ? prefs.depthOpacity : 0.0;
 
-    // Layer order: Subject above clock (default) vs Clock above subject
+    // Layer order: Subject vs Clock, with Duo Frosted Glass overlay always on top of both!
     if (prefs.layerPriority == CDLayerPriorityClockAboveSubject) {
-        [self bringSubviewToFront:self.clockView];
+        [self insertSubview:self.clockView aboveSubview:self.depthOverlayView];
     } else {
-        [self bringSubviewToFront:self.depthOverlayView];
+        [self insertSubview:self.depthOverlayView aboveSubview:self.clockView];
     }
+    [self bringSubviewToFront:self.duoOverlayView];
+    [self.duoOverlayView reloadConfiguration];
 }
 
 @end
@@ -291,6 +336,40 @@ static void CDUpdateAllClockTimes(void) {
 - (void)cd_updateClockTime {
     CDLockScreenStageView *stage = objc_getAssociatedObject(self, kCDStageViewKey);
     [stage.clockView updateTimeNow];
+}
+
+%new
+- (void)cd_handleLockScreenWake {
+    CDLockScreenStageView *stage = objc_getAssociatedObject(self, kCDStageViewKey);
+    [stage handleScreenWake];
+}
+
+%new
+- (void)cd_handleLockScreenSleep {
+    CDLockScreenStageView *stage = objc_getAssociatedObject(self, kCDStageViewKey);
+    [stage handleScreenSleep];
+}
+
+%end
+
+%hook CSCoverSheetViewController
+
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    for (CSCoverSheetView *cs in [gCoverSheetViews allObjects]) {
+        if ([cs respondsToSelector:@selector(cd_handleLockScreenWake)]) {
+            [cs cd_handleLockScreenWake];
+        }
+    }
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    %orig;
+    for (CSCoverSheetView *cs in [gCoverSheetViews allObjects]) {
+        if ([cs respondsToSelector:@selector(cd_handleLockScreenSleep)]) {
+            [cs cd_handleLockScreenSleep];
+        }
+    }
 }
 
 %end

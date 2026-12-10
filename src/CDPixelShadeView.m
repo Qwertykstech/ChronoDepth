@@ -756,7 +756,7 @@ static void CDHapticImpact(UIImpactFeedbackStyle style) {
     [metaRow.heightAnchor constraintEqualToConstant:18.0].active = YES;
 
     UILabel *verLbl = [[UILabel alloc] init];
-    verLbl.text = @"ChronoDepth 0.7 • Удерживайте плитку";
+    verLbl.text = @"ChronoDepth 0.8 • Удерживайте плитку";
     verLbl.textColor = [UIColor colorWithWhite:0.55 alpha:1.0];
     verLbl.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
     verLbl.translatesAutoresizingMaskIntoConstraints = NO;

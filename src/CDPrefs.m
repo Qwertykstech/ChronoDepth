@@ -95,6 +95,13 @@ static void CDDarwinPrefsChangedCallback(CFNotificationCenterRef center,
 @property (nonatomic, assign, readwrite) BOOL shadeShowQuickRow;
 @property (nonatomic, assign, readwrite) BOOL pixelPasscodeEnabled;
 
+@property (nonatomic, assign, readwrite) BOOL duoTiltEnabled;
+@property (nonatomic, assign, readwrite) CDDuoHingeMode duoHingeMode;
+@property (nonatomic, assign, readwrite) CGFloat duoIntensity;
+@property (nonatomic, assign, readwrite) CGFloat duoFrostStrength;
+@property (nonatomic, assign, readwrite) CGFloat duoGlassSheen;
+@property (nonatomic, assign, readwrite) BOOL duoUnfoldOnWake;
+
 @property (nonatomic, assign) BOOL observing;
 @end
 
@@ -198,6 +205,13 @@ static void CDDarwinPrefsChangedCallback(CFNotificationCenterRef center,
     self.shadeBackdrop = (CDShadeBackdrop)[self _intForKey:@"shadeBackdrop" defaultValue:CDShadeBackdropOLED dict:dict];
     self.shadeShowQuickRow = [self _boolForKey:@"shadeShowQuickRow" defaultValue:YES dict:dict];
     self.pixelPasscodeEnabled = [self _boolForKey:@"pixelPasscodeEnabled" defaultValue:YES dict:dict];
+
+    self.duoTiltEnabled = [self _boolForKey:@"duoTiltEnabled" defaultValue:YES dict:dict];
+    self.duoHingeMode = (CDDuoHingeMode)[self _intForKey:@"duoHingeMode" defaultValue:CDDuoHingeModeAutoBidirectional dict:dict];
+    self.duoIntensity = [self _floatForKey:@"duoIntensity" defaultValue:1.0 min:0.2 max:1.8 dict:dict];
+    self.duoFrostStrength = [self _floatForKey:@"duoFrostStrength" defaultValue:0.80 min:0.0 max:1.0 dict:dict];
+    self.duoGlassSheen = [self _floatForKey:@"duoGlassSheen" defaultValue:0.70 min:0.0 max:1.0 dict:dict];
+    self.duoUnfoldOnWake = [self _boolForKey:@"duoUnfoldOnWake" defaultValue:YES dict:dict];
 }
 
 - (void)startObservingDarwinNotifications {

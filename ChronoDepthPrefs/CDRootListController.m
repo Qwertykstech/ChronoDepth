@@ -364,6 +364,9 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
 @property (nonatomic, strong) UISwitch *pixelShadeSwitch;
 @property (nonatomic, strong) UISwitch *shadeQuickRowSwitch;
 @property (nonatomic, strong) UISwitch *pixelPasscodeSwitch;
+@property (nonatomic, strong) UISwitch *duoTiltSwitch;
+@property (nonatomic, strong) UISwitch *duoUnfoldWakeSwitch;
+@property (nonatomic, strong) UISegmentedControl *duoHingeControl;
 @property (nonatomic, strong) UISegmentedControl *shadeBackdropControl;
 @property (nonatomic, strong) NSArray<UIButton *> *shadeThemeButtons;
 
@@ -614,6 +617,7 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
         [self cd_loc:@"TAB_SIZE" fallback:@"Размер"],
         [self cd_loc:@"TAB_DEPTH" fallback:@"Глубина"],
         [self cd_loc:@"TAB_CONTOUR" fallback:@"Контур"],
+        @"iPhone Duo",
         [self cd_loc:@"TAB_SHADE" fallback:@"Шторка"]
     ];
     NSMutableArray<UIButton *> *tabBtns = [NSMutableArray array];
@@ -637,8 +641,9 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     UIView *sizePanel = [self _buildSizeTabPanel];
     UIView *depthPanel = [self _buildDepthTabPanel];
     UIView *contourPanel = [self _buildContourTabPanel];
+    UIView *duoPanel = [self _buildDuoTabPanel];
     UIView *shadePanel = [self _buildShadeTabPanel];
-    self.tabPanels = @[ colorPanel, sizePanel, depthPanel, contourPanel, shadePanel ];
+    self.tabPanels = @[ colorPanel, sizePanel, depthPanel, contourPanel, duoPanel, shadePanel ];
 
     NSMutableArray<NSLayoutConstraint *> *botConstraints = [NSMutableArray array];
     for (UIView *p in self.tabPanels) {
@@ -1003,6 +1008,48 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     return stack;
 }
 
+#pragma mark - Tab 4: iPhone Duo Unfolding & Tilt Effect
+
+- (UIView *)_buildDuoTabPanel {
+    UIStackView *stack = [[UIStackView alloc] init];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 12.0;
+
+    UILabel *duoHeader = [[UILabel alloc] init];
+    duoHeader.text = @"Эффект раскладывания iPhone Duo (гироскоп)";
+    duoHeader.textColor = [UIColor colorWithRed:0.66 green:0.78 blue:1.0 alpha:1.0];
+    duoHeader.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightBold];
+    [stack addArrangedSubview:duoHeader];
+
+    UISwitch *duoSw = nil;
+    [stack addArrangedSubview:[self _makeSwitchRowWithTitle:@"Эффект при наклоне (3D + иней)"
+                                                  outSwitch:&duoSw
+                                                     action:@selector(_duoTiltChanged:)]];
+    self.duoTiltSwitch = duoSw;
+
+    self.duoHingeControl = [[UISegmentedControl alloc] initWithItems:@[ @"Авто", @"Левый шарнир", @"Только 3D" ]];
+    self.duoHingeControl.selectedSegmentTintColor = [UIColor whiteColor];
+    [self.duoHingeControl setTitleTextAttributes:@{ NSForegroundColorAttributeName: [UIColor blackColor] } forState:UIControlStateSelected];
+    [self.duoHingeControl setTitleTextAttributes:@{ NSForegroundColorAttributeName: [UIColor colorWithWhite:0.78 alpha:1.0] } forState:UIControlStateNormal];
+    [self.duoHingeControl addTarget:self action:@selector(_duoHingeChanged:) forControlEvents:UIControlEventValueChanged];
+    [stack addArrangedSubview:self.duoHingeControl];
+
+    [self _addSliderToStack:stack title:@"Сила наклона и 3D-перспективы"
+                        key:@"duoIntensity" min:0.2f max:1.8f suffix:@"x" decimals:2 asPercent:NO rescan:NO];
+    [self _addSliderToStack:stack title:@"Морозное размытие (Frost Glass)"
+                        key:@"duoFrostStrength" min:0.0f max:1.0f suffix:@"%" decimals:0 asPercent:YES rescan:NO];
+    [self _addSliderToStack:stack title:@"Блик стекла (Glass Sheen)"
+                        key:@"duoGlassSheen" min:0.0f max:1.0f suffix:@"%" decimals:0 asPercent:YES rescan:NO];
+
+    UISwitch *wakeSw = nil;
+    [stack addArrangedSubview:[self _makeSwitchRowWithTitle:@"Волна раскрытия при включении экрана"
+                                                  outSwitch:&wakeSw
+                                                     action:@selector(_duoUnfoldWakeChanged:)]];
+    self.duoUnfoldWakeSwitch = wakeSw;
+
+    return stack;
+}
+
 #pragma mark - Tab 4: Pixel Control Center Shade & Lock Screen Notifications
 
 - (UIView *)_buildShadeTabPanel {
@@ -1233,6 +1280,9 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     self.pixelShadeSwitch.on = p.pixelControlCenterEnabled;
     self.shadeQuickRowSwitch.on = p.shadeShowQuickRow;
     self.pixelPasscodeSwitch.on = p.pixelPasscodeEnabled;
+    self.duoTiltSwitch.on = p.duoTiltEnabled;
+    self.duoUnfoldWakeSwitch.on = p.duoUnfoldOnWake;
+    self.duoHingeControl.selectedSegmentIndex = (NSInteger)p.duoHingeMode;
     self.shadeBackdropControl.selectedSegmentIndex = (NSInteger)p.shadeBackdrop;
 
     [self.sliders[@"clockOpacity"] setSliderValue:(float)p.clockOpacity];
@@ -1247,6 +1297,9 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
     [self.sliders[@"depthFeather"] setSliderValue:(float)p.depthFeather];
     [self.sliders[@"contourStrength"] setSliderValue:(float)p.contourStrength];
     [self.sliders[@"contourGap"] setSliderValue:(float)p.contourGap];
+    [self.sliders[@"duoIntensity"] setSliderValue:(float)p.duoIntensity];
+    [self.sliders[@"duoFrostStrength"] setSliderValue:(float)p.duoFrostStrength];
+    [self.sliders[@"duoGlassSheen"] setSliderValue:(float)p.duoGlassSheen];
 
     [self _updateColorSwatchSelection];
     [self _updateShadeThemeSelection];
@@ -1309,6 +1362,9 @@ static void CDCreateSyntheticPreviewAssets(CGSize size,
 - (void)_pixelShadeChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"pixelControlCenterEnabled" notifyRescan:NO]; }
 - (void)_shadeQuickRowChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"shadeShowQuickRow" notifyRescan:NO]; }
 - (void)_pixelPasscodeChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"pixelPasscodeEnabled" notifyRescan:NO]; }
+- (void)_duoTiltChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"duoTiltEnabled" notifyRescan:NO]; }
+- (void)_duoUnfoldWakeChanged:(UISwitch *)s { [self _setPrefValue:@(s.isOn) forKey:@"duoUnfoldOnWake" notifyRescan:NO]; }
+- (void)_duoHingeChanged:(UISegmentedControl *)sc { [self _setPrefValue:@(sc.selectedSegmentIndex) forKey:@"duoHingeMode" notifyRescan:NO]; }
 - (void)_shadeBackdropChanged:(UISegmentedControl *)sc { [self _setPrefValue:@(sc.selectedSegmentIndex) forKey:@"shadeBackdrop" notifyRescan:NO]; }
 - (void)_shadeThemeTapped:(UIButton *)btn {
     [self _setPrefValue:@(btn.tag) forKey:@"shadeTheme" notifyRescan:NO];
@@ -1421,7 +1477,8 @@ didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> 
             @"universalDepthEnabled", @"depthOpacity", @"depthSensitivity", @"depthFeather",
             @"layerPriority", @"useCustomWallpaperImage",
             @"hideLockScreenNotifications", @"hideNoNotificationsText",
-            @"pixelControlCenterEnabled", @"shadeTheme", @"shadeBackdrop", @"shadeShowQuickRow", @"pixelPasscodeEnabled"
+            @"pixelControlCenterEnabled", @"shadeTheme", @"shadeBackdrop", @"shadeShowQuickRow", @"pixelPasscodeEnabled",
+            @"duoTiltEnabled", @"duoHingeMode", @"duoIntensity", @"duoFrostStrength", @"duoGlassSheen", @"duoUnfoldOnWake"
         ];
         for (NSString *k in keys) {
             CFPreferencesSetAppValue((__bridge CFStringRef)k, NULL, (__bridge CFStringRef)kCDPrefsDomain);

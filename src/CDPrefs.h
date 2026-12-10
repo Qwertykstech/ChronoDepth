@@ -58,6 +58,12 @@ typedef NS_ENUM(NSInteger, CDShadeBackdrop) {
     CDShadeBackdropGlass = 2     // Translucent dark blur glass
 };
 
+typedef NS_ENUM(NSInteger, CDDuoHingeMode) {
+    CDDuoHingeModeAutoBidirectional = 0, // Frosts from whichever side tilts away
+    CDDuoHingeModeLeftHinge = 1,         // Classic iPhone Duo left book-fold hinge
+    CDDuoHingeModeSpatial3DOnly = 2      // Pure 3D perspective + glass sheen without blur
+};
+
 @interface CDPrefs : NSObject
 
 @property (nonatomic, assign, readonly) BOOL enabled;
@@ -102,6 +108,14 @@ typedef NS_ENUM(NSInteger, CDShadeBackdrop) {
 @property (nonatomic, assign, readonly) CDShadeBackdrop shadeBackdrop;
 @property (nonatomic, assign, readonly) BOOL shadeShowQuickRow;
 @property (nonatomic, assign, readonly) BOOL pixelPasscodeEnabled;
+
+// iPhone Duo Unfolding & Tilt Effect (Gyroscope / CoreMotion)
+@property (nonatomic, assign, readonly) BOOL duoTiltEnabled;
+@property (nonatomic, assign, readonly) CDDuoHingeMode duoHingeMode;
+@property (nonatomic, assign, readonly) CGFloat duoIntensity;     // 0.2 .. 1.8
+@property (nonatomic, assign, readonly) CGFloat duoFrostStrength; // 0.0 .. 1.0
+@property (nonatomic, assign, readonly) CGFloat duoGlassSheen;    // 0.0 .. 1.0
+@property (nonatomic, assign, readonly) BOOL duoUnfoldOnWake;
 
 + (instancetype)sharedPrefs;
 - (void)reload;
